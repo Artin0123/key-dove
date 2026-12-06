@@ -80,7 +80,7 @@ export function ResultsTab({
         <div>
           <div class="results-title-row">
             <h2>测试结果</h2>
-            {!isCodexMode && isRunning && (
+            {isRunning && (
               <span id="results-running-badge" class="running-status">
                 ⏳ 执行中
               </span>

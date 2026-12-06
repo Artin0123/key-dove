@@ -6,7 +6,7 @@
 把多個 Codex 帳號合併成一支 **OpenAI Responses API** 供外部 AI 客戶端使用。完整設計見
 `api-test/docs/codex-integration-plan-1205.md` 第 4 節。
 
-- 純 Python 標準庫（Tkinter / ThreadingHTTPServer / urllib / http.client），免虛擬環境、免 pip
+- 純 Python 標準庫（Tkinter / ThreadingHTTPServer / urllib / http.client），免虛擬環境、免 pip，支援高 DPI 與 Windows 原生深色標題列
 - 雙擊 `codex-proxy.exe`（4.5 KB csc.exe 啟動器）約 0.12 秒無黑窗開啟，可直接右鍵釘選到開始
 - 僅監聽 `127.0.0.1`，客戶端 API Key 欄位隨意填
 
@@ -37,12 +37,12 @@
 1. 首次使用先在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
 3. 視窗包含帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）與底部按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）：
-   - **同步雲端**：重新拉取帳號與最新額度
-   - **OAuth 登入**：一鍵登入新帳號（自動換 token 並上傳 key-hub，全程免複製貼上）
+   - **同步雲端**：重新拉取帳號清單後立即解鎖介面，並在背景以 2 併發直連查詢最新即時額度
+   - **OAuth 登入**：先綁定 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 key-hub 並同步清單與額度，全程免複製貼上）
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
    - **開啟 key-hub**：開啟面板網頁
-4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（`GET /v1/models` 供連線驗證）。
-   `stream: true` 逐塊透傳 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。
+4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
+   `stream: true` 逐塊透傳 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 key-hub（寫入「请求记录」，並以 60 秒節流更新「代理转发」的「最近使用」）。
 
 帳號固定用同一支（Sticky）：`429` 額度用盡或憑證失效時自動停用並切換到剩餘額度最高的下一支；
 其他錯誤連續達 `fail_threshold` 才停用。停用狀態由每日 GHA 巡檢成功後自動恢復，

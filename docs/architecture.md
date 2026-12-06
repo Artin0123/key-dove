@@ -14,7 +14,8 @@
 這是一個架構在 **Cloudflare Pages** 與 **GitHub Actions** 上的**多服務商 API 金鑰檢測、直連輪詢轉發與完整請求日誌平台**：
 
 - **日常巡檢**：在網頁後台維護各家 API 服務商的金鑰與模型清單，由每日自動排程（或「`测试结果`」頁手動觸發／本機執行）直接向各服務商 `api_base` 發送純非串流請求並發測試「每把金鑰 × 每個模型」，彙整可用金鑰、可用模型、總耗時、思考能力與失敗原因，並依服務商指紋自動對帳失效清單與發送 Discord 通知。
-- **對外直連轉發與請求記錄**：同一份服務商設定只要填上轉發別名，外部軟體與「`轮询转发`」手動測試即可直接向服務商 `api_base` 發送請求（不再依賴 Cloudflare AI Gateway）。Worker 以單一執行體記憶體快照搭配游標輪流挑選未禁用金鑰、秒級即時刷新「最近使用」，並透過 `response.body.tee()` 與背景 `ctx.waitUntil` 零首字節阻塞重組 SSE 串流與寫入 D1 `proxy_logs`（保留最新 9,990 筆，供第五分頁「`请求记录`」檢索與排錯）。轉發期間遇錯會自動累計失敗次數、達門檻禁用並換下一把重試；待手動測試成功、人工按恢復或下次每日巡檢證實恢復後重新投入輪用。
+- **對外直連轉發與請求記錄**：同一份服務商設定只要填上轉發別名，外部軟體與「`代理转发`」手動測試即可直接向服務商 `api_base` 發送請求（不再依賴 Cloudflare AI Gateway）。Worker 以單一執行體記憶體快照搭配游標輪流挑選未禁用金鑰、秒級即時刷新「最近使用」，並透過 `response.body.tee()` 與背景 `ctx.waitUntil` 零首字節阻塞重組 SSE 串流與寫入 D1 `proxy_logs`（保留最新 9,990 筆，供第五分頁「`请求记录`」檢索與排錯）。轉發期間遇錯會自動累計失敗次數、達門檻禁用並換下一把重試；待手動測試成功、人工按恢復或下次每日巡檢證實恢復後重新投入輪用。
+- **Codex 帳號整合與本地多帳號代理（D1 限定）**：於標題列提供 `API Key` / `Codex 账号` 切換器，以 D1 `codex_accounts` 為唯一帳號與 Token 帳本（雲端集中 Refresh ＋ 20 秒原子租約互斥），由 GHA 每日統一巡檢額度與保活（`codex_check.py`），並搭配零依賴本地視窗代理 `codex-proxy/` 對外提供 `http://127.0.0.1:<port>/v1/responses`（背景上報日誌至 `proxy_logs`，並與 API Key 共用 60 秒節流更新 `last_used_at` 與 `state_seq` 輪詢；詳見 [codex-integration-plan-1205.md](./codex-integration-plan-1205.md)）。
 
 ---
 
@@ -30,9 +31,11 @@ api-test/
 ├── src/                     # Worker 邊緣閘道 TypeScript 原始碼 (Hono + Zod + eventsource-parser)
 ├── public/                  # Cloudflare Pages 靜態管理介面 ＋ 邊緣後端閘道
 ├── scripts/                 # esbuild 構建腳本 (build.mjs, build-worker.mjs, build-frontend.mjs) 與語法檢核
-├── tests/                   # 全離線自動化回歸測試套件（Node + Python）
-├── docs/                    # 本架構文件、設計決策紀錄 (ADR) 與歷史規劃文件
+├── tests/                   # 全離線自動化回歸測試套件（Node + Python，含 codex-proxy mock 測試）
+├── codex-proxy/             # 零依賴本地 Codex 多帳號合併代理（Tkinter 視窗 + /v1/responses 轉發）
+├── docs/                    # 本架構文件、設計決策紀錄 (ADR) 與規劃文件
 ├── async_test_keys.py       # 核心多金鑰 × 多模型非同步並發檢測腳本
+├── codex_check.py           # Codex 帳號每日巡檢腳本（GHA 用，零第三方依賴）
 ├── package.json / lock      # Node.js 開發預覽、語法檢查與測試指令入口
 ├── requirements.txt         # Python 相依套件清單（aiohttp 等）
 ├── README.md / AGENTS.md    # 部署維運手冊與協作規範
@@ -46,14 +49,15 @@ api-test/
 
 | 資料夾／位置 | 核心內容與實際功能 | 在系統中如何與其他區域連動 |
 |---|---|---|
-| **根目錄（`/`）** | 放置每日並發測試引擎 [async_test_keys.py](../async_test_keys.py)、Node/Python 設定與指令入口（[package.json](../package.json)、[requirements.txt](../requirements.txt)）及操作手冊（[README.md](../README.md)）。 | 測試引擎連線 `public/` 閘道讀取設定並回傳進度與結果；亦可脫離雲端，改讀 `valid_keys/` 單機運行。 |
-| **`.github/workflows/`** | 放置自動化排程檔 [main.yml](../.github/workflows/main.yml)（每天 UTC 00:00 自動跑或手動觸發，最長 90 分鐘、禁止同時重疊多輪）。 | 啟動根目錄的 `async_test_keys.py` 執行巡檢；結束時透過 `if: always()` 清除全域執行中狀態並向 `public/` 閘道查詢 Discord Webhook 發送通知。 |
+| **根目錄（`/`）** | 放置每日並發測試引擎 [async_test_keys.py](../async_test_keys.py)、Codex 巡檢腳本 [codex_check.py](../codex_check.py)、Node/Python 設定與指令入口（[package.json](../package.json)、[requirements.txt](../requirements.txt)）及操作手冊（[README.md](../README.md)）。 | 測試引擎連線 `public/` 閘道讀取設定／帳號並回傳進度與結果；`async_test_keys.py` 亦可脫離雲端改讀 `valid_keys/` 單機運行。 |
+| **`.github/workflows/`** | 放置自動化排程檔 [main.yml](../.github/workflows/main.yml)（每天 UTC 00:00 自動跑或手動觸發，最長 90 分鐘、禁止同時重疊多輪）。 | 標記全域執行中狀態後依序執行 `codex_check.py` 與 `async_test_keys.py`；結束時透過 `if: always()` 清除全域狀態並向 `public/` 閘道查詢 Discord Webhook 發送單則完成／失敗通知。 |
 | **`shared/`** | 前後端共用的資料契約（[types.ts](../shared/types.ts)）與無依賴純函式（[utils.ts](../shared/utils.ts) 如金鑰遮罩、SHA-256 指紋計算等）。 | 同時為 `src/`（Worker）與 `frontend/`（Preact）提供單一可信型別定義，徹底消除欄位拼寫不一致。 |
-| **`frontend/`** | 現代化 Preact TSX 前端架構：包含 [main.tsx](../frontend/main.tsx)、型別化 API 客戶端 [api.ts](../frontend/api.ts)、以及原生 `<dialog>` 與 Popover 封裝元件。 | 透過 `scripts/build-frontend.mjs` 以 `esbuild` 打包至 `public/dist/bundle.js`，100% 符合 CSP `script-src 'self'` 與 `style-src 'self'` 規範。 |
-| **`src/`** | Worker 邊緣閘道純 TypeScript 模組：採用 `Hono` 框架、`zod` 與 `eventsource-parser`。 | 透過 `scripts/build-worker.mjs` 以 `esbuild` 打包至 `public/_worker.js`，提供 Trie 高效路由、全域安全標頭、原子批次 D1 帳本與記憶體快照游標輪詢。 |
-| **`public/`** | 線上站台靜態資源目錄：包含靜態單頁入口（[index.html](../public/index.html)）、樣式檔（`style*.css`）、離線範例 [mock.json](../public/mock.json)、404 頁面與構建產物。 | 對瀏覽器提供 5 個管理分頁（`来源管理`、`测试结果`、`失效密钥`、`轮询转发`、`请求记录`）；對外部軟體提供 `/proxy/{別名}/...` 直連輪詢轉發。 |
+| **`frontend/`** | 現代化 Preact TSX 前端架構：包含 [main.tsx](../frontend/main.tsx)、型別化 API 客戶端 [api.ts](../frontend/api.ts)、以及原生 `<dialog>`、Popover 與 `CodexTab` 元件。 | 透過 `scripts/build-frontend.mjs` 以 `esbuild` 打包至 `public/dist/bundle.js`，100% 符合 CSP `script-src 'self'` 與 `style-src 'self'` 規範。 |
+| **`src/`** | Worker 邊緣閘道純 TypeScript 模組：採用 `Hono` 框架、`zod` 與 `eventsource-parser`（含 `codex.ts`、`codex-handlers.ts`）。 | 透過 `scripts/build-worker.mjs` 以 `esbuild` 打包至 `public/_worker.js`，提供 Trie 高效路由、全域安全標頭、原子批次 D1 帳本、Codex 集中刷新與記憶體快照游標輪詢。 |
+| **`public/`** | 線上站台靜態資源目錄：包含靜態單頁入口（[index.html](../public/index.html)）、樣式檔（`style*.css`）、離線範例 [mock.json](../public/mock.json)、404 頁面與構建產物。 | 對瀏覽器提供 5 個管理分頁（`来源管理`、`测试结果`、`失效密钥`、`代理转发`、`请求记录`；平板與手機 `<= 1024px` 自動切換為右側抽屜選單）；對外部軟體提供 `/proxy/{別名}/...` 直連輪詢轉發。 |
+| **`codex-proxy/`** | 零依賴本地 Codex 多帳號合併代理（純 Python 標準庫 Tkinter 視窗＋`ThreadingHTTPServer`＋4.5 KB C# 啟動器）。 | 連線雲端 `/api/codex/*` 同步帳號、集中刷新 token、背景上報日誌並對本機提供 `http://127.0.0.1:<port>/v1/responses`。 |
 | **`scripts/`** | 構建與語法檢查腳本：[build.mjs](../scripts/build.mjs)（統籌前後端 esbuild 打包）、[build-worker.mjs](../scripts/build-worker.mjs)、[build-frontend.mjs](../scripts/build-frontend.mjs) 與 [check-syntax.mjs](../scripts/check-syntax.mjs)。 | 0.05 秒內完成前後端雙重打包與語法檢核。 |
-| **`tests/`** | 放置全離線測試（[worker.test.mjs](../tests/worker.test.mjs) 與 [frontend.test.mjs](../tests/frontend.test.mjs) 透過 `npm test` 執行 81 項檢查；另有 Python 測試 [test_async_engine.py](../tests/test_async_engine.py) 驗證 8 項離線巡檢與續跑邏輯）。 | 以記憶體 SQLite、模擬 `aiohttp` 與本地 HTTP 伺服器驗證前後端合約、CSP 不變量與各項極限邊界。 |
+| **`tests/`** | 放置全離線測試（[worker.test.mjs](../tests/worker.test.mjs) 與 [frontend.test.mjs](../tests/frontend.test.mjs) 透過 `npm test` 執行 111 項檢查；另有 Python 測試 `test_async_engine.py`、`test_codex_check.py`、`test_proxy.py`、`test_gui.py` 共 51 項）。 | 以記憶體 SQLite、模擬 `aiohttp` 與本地 mock 伺服器驗證前後端合約、Codex 流程、CSP 不變量與各項極限邊界。 |
 | **`docs/`** | 放置本架構說明（[architecture.md](./architecture.md)）、架構決策紀錄（[decision-modernization.md](./decision-modernization.md)、`decision-*.md`）與擴充計畫。 | 記錄各階段演進脈絡與設計約束。 |
 
 ---
@@ -214,19 +218,21 @@ flowchart TD
 環境變數 `STORAGE_BACKEND`（未設定預設為 `d1`，只接受 `d1` 或 `kv`）決定後端儲存方式：
 
 - **KV 模式（`KV_STORE`）**：直接存放 `app_settings`、`test_run_status`、`results:{fp}` 這 3 種 JSON 鍵；由於 KV 具最終一致性且免費上限每日僅 1,000 次寫入，不建轉發帳本與日誌（`/proxy/*` 與 `/api/proxy/*` 回 `503`）。
-- **D1 模式（`DB`）**：第一次請求時以單一 `db.batch()` 自動建出**三張資料表**：
-  1. **`store` 表**（`k TEXT PRIMARY KEY, v TEXT NOT NULL`）：存放上述 4 種 JSON 鍵，並額外以獨立鍵 `proxy_test_models` 存放轉發測試模型對應表（避免改測試模型時遞增 `app_settings.version` 觸發設定樂觀鎖衝突）。
+- **D1 模式（`DB`）**：第一次請求時以單一 `db.batch()` 自動建出**四張資料表**：
+  1. **`store` 表**（`k TEXT PRIMARY KEY, v TEXT NOT NULL`）：存放上述 3 種 JSON 鍵，並額外以獨立鍵 `proxy_test_models` 存放轉發測試模型對應表（避免改測試模型時遞增 `app_settings.version` 觸發設定樂觀鎖衝突）。
   2. **`key_state` 關聯表**：專門存放每把轉發金鑰的狀態列（見 4.2 節）。
-  3. **`proxy_logs` 日誌表**：存放外部 `/proxy/{alias}/...` 的請求／回應紀錄（見 4.2 節）。
+  3. **`proxy_logs` 日誌表**：存放外部 `/proxy/{alias}/...` 與本地 `codex-proxy` 上報的請求／回應紀錄（見 4.2 節）。
+  4. **`codex_accounts` 帳號表**：存放 Codex 帳號憑證、兩層狀態（`enabled`／`proxy_disabled`）、`fail_count`、`last_used_at`、`refreshing_until` 原子租約與每日巡檢額度快照。
 
 | 鍵名／資料表 | 寫入端與讀取端 | 具體 JSON 結構／表欄位 |
 |---|---|---|
-| `app_settings`（JSON） | **寫**：前端「`来源管理`」「`设定`」<br>**讀**：前端、Python 腳本、GHA 通知、轉發快照、失效密鑰對帳 | `{ providers: [...], github_url, discord_webhook_url, proxy_password, proxy_fail_threshold, proxy_max_retries, version: <遞增整數> }`（上游超時固定為系統常數 `60s`，舊版 `ai_gateway_*` 與 `proxy_upstream_timeout_ms` 於 `GET` 剝除並於下次存檔清除）。每個 `provider` 含 `enabled`、`provider_type`、`api_base`（限 `https://` 或本機 loopback）、`test_path`（`openai`/`anthropic` 必填）、`keys`（`\n` 分隔）、`models`（`\n` 分隔）、`extra_body`、`custom_headers`（`[{key, value}]`）、`max_concurrency`，及選填 `alias`。 |
-| `proxy_test_models`（JSON） | **寫**：前端「`轮询转发`」按下測試時平行呼叫 `/api/proxy/test-model`（或 `/api/proxy/test` 帶新 `model`）<br>**讀**：轉發快照 | `{ [fp]: model }`（獨立於 `app_settings`，不影響 `app_settings.version`）。 |
-| `test_run_status`（JSON） | **寫**：`async_test_keys.py` 啟動時（`POST /api/run-status`）<br>**刪**：腳本 `finally`、GHA `if: always()` 或 `GET` 超過 90 分鐘惰性刪除<br>**讀**：前端「`测试结果`」 | `{ started_at }`（單一全域執行中旗標）。本機單獨中斷才另外在工作目錄產出 `checkpoint.json`。 |
+| `app_settings`（JSON） | **寫**：前端「`来源管理`」「`设定`」「`代理转发`」（Codex 本地端口）<br>**讀**：前端、Python 腳本、GHA 通知、轉發快照、失效密鑰對帳 | `{ providers: [...], github_url, discord_webhook_url, proxy_password, proxy_fail_threshold, proxy_max_retries, codex_local_port, codex_test_model, version: <遞增整數> }`（上游超時固定為系統常數 `60s`，舊版 `ai_gateway_*` 與 `proxy_upstream_timeout_ms` 於 `GET` 剝除並於下次存檔清除）。每個 `provider` 含 `enabled`、`provider_type`、`api_base`（限 `https://` 或本機 loopback）、`test_path`（`openai`/`anthropic` 必填）、`keys`（`\n` 分隔）、`models`（`\n` 分隔）、`extra_body`、`custom_headers`（`[{key, value}]`）、`max_concurrency`，及選填 `alias`（禁止使用保留名 `codex`）。 |
+| `proxy_test_models`（JSON） | **寫**：前端「`代理转发`」按下測試時平行呼叫 `/api/proxy/test-model`（或 `/api/proxy/test` 帶新 `model`）<br>**讀**：轉發快照 | `{ [fp]: model }`（獨立於 `app_settings`，不影響 `app_settings.version`）。 |
+| `test_run_status`（JSON） | **寫**：GHA workflow 啟動時（`POST /api/run-status`，涵蓋 `codex_check.py` 與 `async_test_keys.py`）與 `async_test_keys.py` 單獨執行時<br>**刪**：腳本 `finally`、GHA `if: always()` 或 `GET` 超過 90 分鐘惰性刪除<br>**讀**：前端「`测试结果`」（API Key 與 Codex 兩種模式共用顯示 `⏳ 执行中`） | `{ started_at }`（單一全域執行中旗標）。本機單獨中斷才另外在工作目錄產出 `checkpoint.json`。 |
 | `results:{fp}`（JSON） | **寫**：`async_test_keys.py` 上傳（後端補 `uploaded_at`）<br>**讀**：前端「`测试结果`」與「`失效密钥`」（`GET /api/dead-keys` 由 `invalid_groups` 即時衍生，不另存） | `{ provider_type, api_base, uploaded_at, invalid_since: { [api_key]: 首次失效日 ISO }（伺服器依上一份 results 沿用或補當天）, valid_keys: [...], invalid_groups: [{ error_code, error_reason, error_detail, api_keys: [...] }], proven_working_models: [...], failed_models: [...], model_performance: { [model]: { sample_count, content_ever_seen, has_thinking_ratio, avg_total, timeout_count, total_tested, timeout_rate, answer_verified, sample } } }`。 |
-| `key_state`（僅 D1 SQL 表） | **寫**：設定同步、轉發背景批次寫入、每日有效恢復、手動測試／批次提交／禁用／恢復<br>**讀**：快照載入與增量刷新、「`轮询转发`」頁面 | `id`（主鍵）、`fp`、`api_key`、`last_used_at`（毫秒時間戳，60 秒節流寫庫）、`fail_count`（預設 0）、`disabled`（0/1）、`updated_at`；建有 `UNIQUE (fp, api_key)`。 |
-| `proxy_logs`（僅 D1 SQL 表） | **寫**：`/proxy/{alias}/...` 背景 `ctx.waitUntil` 寫入（每筆嘗試獨立寫入一列，每滿 50 筆順帶清理超出 `9,990` 筆之舊紀錄）<br>**讀**：「`请求记录`」頁面（`GET /api/proxy/logs`） | `id`（`INTEGER PRIMARY KEY` 無次要索引，零索引寫入放大）、`ts`、`alias`、`provider_type`、`method`、`path`、`model`、`stream`、`status`、`ttfb_ms`、`duration_ms`、`key_id`、`api_key`、`colo`、`client_ip`、`user_agent`、`error`、`req_body`、`res_body`。 |
+| `key_state`（僅 D1 SQL 表） | **寫**：設定同步、轉發背景批次寫入、每日有效恢復、手動測試／批次提交／禁用／恢復<br>**讀**：快照載入與增量刷新、「`代理转发`」頁面 | `id`（主鍵）、`fp`、`api_key`、`last_used_at`（毫秒時間戳，60 秒節流寫庫）、`fail_count`（預設 0）、`disabled`（0/1）、`updated_at`；建有 `UNIQUE (fp, api_key)`。 |
+| `codex_accounts`（僅 D1 SQL 表） | **寫**：前端匯入／啟停／刪除／禁用／恢復、本地 OAuth 上傳、雲端集中 Refresh、GHA 巡檢回寫、本地代理異常禁用與日誌 60s 節流寫回 `last_used_at`<br>**讀**：前端「`来源管理`」「`测试结果`」「`代理转发`」、GHA 與本地 `sync` | `id`、`email`、`account_id`、`plan_type`、`id_token`、`access_token`、`refresh_token`、`expires_at`、`enabled`、`proxy_disabled`、`fail_count`、`last_used_at`、`refreshing_until`、`usage_json`、`usage_error`、`last_run_json`、`updated_at`。 |
+| `proxy_logs`（僅 D1 SQL 表） | **寫**：`/proxy/{alias}/...` 背景 `ctx.waitUntil` 寫入，以及本地 `codex-proxy` 透過 `POST /api/codex/logs` 上報（每筆嘗試獨立寫入一列，每滿 50 筆順帶清理超出 `9,990` 筆之舊紀錄）<br>**讀**：「`请求记录`」頁面（`GET /api/proxy/logs`） | `id`（`INTEGER PRIMARY KEY` 無次要索引，零索引寫入放大）、`ts`、`alias`、`provider_type`、`method`、`path`、`model`、`stream`、`status`、`ttfb_ms`、`duration_ms`、`key_id`、`api_key`（Codex 存放帳號標籤）、`colo`、`client_ip`、`user_agent`、`error`、`req_body`、`res_body`。 |
 
 **為什麼「除了轉發 `key_state` 以外」目前都用整包 JSON，而不是全面改成 SQL 欄位或只更新單一選項？**
 
@@ -254,13 +260,14 @@ flowchart TD
 | `POST /api/run-status` | `async_test_keys.py` 開始執行排程時 | 管理認證 | 寫入 `{ started_at }` 標記全局「`⏳ 执行中`」。 |
 | `DELETE /api/run-status` | `async_test_keys.py` `finally` ＋ GHA workflow `if: always()` | 管理認證 | 清除全局 `test_run_status`。 |
 | `GET /api/dead-keys` | 切換至「`失效密钥`」分頁 | 管理認證 | 讀 `app_settings` 與各卡片 `results:{fp}`，把仍在設定內的失敗 Key 即時攤平成唯讀清單（`id` 為 `fp:api_key`）；不存任何資料。 |
-| `GET /api/proxy/state` | 切換至「`轮询转发`」分頁，以及分頁停留期間每 2 秒帶 `?since_seq=` 輕量同步 | 管理認證（限 D1 模式） | 從記憶體快照回傳 `state_seq` 與已設 `alias` 服務商的遮罩金鑰帳本；若 `?since_seq=` 等於目前 `state_seq` 則零 D1 查詢直接回傳 `{ ok: true, unchanged: true, state_seq }`。 |
-| `POST /api/proxy/test-model` | 「`轮询转发`」按下測試且模型變更時平行呼叫 | 管理認證（限 D1 模式） | 獨立寫入 `store('proxy_test_models')[fp]` 並同步記憶體快照，不遞增 `app_settings.version`。 |
-| `POST /api/proxy/test` | 「`轮询转发`」單張金鑰點「`测试`」或批量並發探測（帶 `defer_write: true`） | 管理認證（限 D1 模式） | 直接向服務商 `api_base` 發一筆非串流探測（`"only reply 1."` / 上限 `8` token ＋ `extra_body`，`redirect: "manual"`）；單卡模式當場更新帳本（成功立即歸零解禁），批量 `defer_write: true` 模式不寫 D1 留待 `test-commit` 單次提交；皆不寫入 `proxy_logs` 與 `last_used_at`。 |
-| `POST /api/proxy/test-commit` | 「`轮询转发`」批量測試全部探測完成後呼叫一次 | 管理認證（限 D1 模式） | 以單一 `db.batch()`（按 90 參數分塊 `IN (...)`）一次提交整批金鑰的成功解禁與失敗累加，並同步記憶體快照與 `state_seq`。 |
-| `POST /api/proxy/recover` | 「`轮询转发`」單把點「`恢复`」（傳 `{ fp, id }`）或工具列點「`恢复所有密钥`」（傳 `{ fp, all: true }`） | 管理認證（限 D1 模式） | 將指定列（或該服務商所有 `disabled = 1` 列）清為 `disabled = 0, fail_count = 0`，並即時同步記憶體快照。 |
-| `POST /api/proxy/disable` | 「`轮询转发`」單把點「`禁用`」（傳 `{ fp, id }`） | 管理認證（限 D1 模式） | 將指定列設為 `disabled = 1`（保留既有 `fail_count`），並即時同步記憶體快照。 |
-| `GET /api/proxy/logs` | 切換／篩選「`请求记录`」分頁，或點擊單筆開啟詳情彈窗／按需複製歷史舊鑰（`?id=`）；換頁為前端每頁 10 筆純客戶端操作，不打 API | 管理認證（限 D1 模式） | 列表模式**僅回傳遮罩 `key_masked`**（絕不暴露明文 `api_key`）：無篩選時直接依主鍵倒序一次讀取全部最新 9,990 筆（`PROXY_LOGS_PAGE_SIZE = 9990`、單頁）並搭配 `headId` 校驗的 `logFacets` 快取，有篩選時掃描最新 9,990 筆視窗（省略大欄位）完成 `alias`、`status`（`ok`／`fail`／指定狀態碼）、`key`（明文或遮罩）、`model`、`to_ts`（時間早於）過濾；`?id=` 模式主鍵直查完整去敏內容、上游網址 `upstream_url`、`user_agent` 與明文 `api_key`（供詳情彈窗及已刪除舊鑰按需複製）。 |
+| `GET /api/proxy/state` | 切換至「`代理转发`」分頁，以及分頁停留期間每 5 秒帶 `?since_seq=` 輕量同步 | 管理認證（限 D1 模式） | 從記憶體快照回傳 `state_seq` 與已設 `alias` 服務商的遮罩金鑰帳本；`state_seq` 同時涵蓋 `codex_accounts` 異動（前端偵測變動時同步刷新 Codex 帳號）；若 `?since_seq=` 等於目前 `state_seq` 則零 D1 查詢直接回傳 `{ ok: true, unchanged: true, state_seq }`。 |
+| `POST /api/proxy/test-model` | 「`代理转发`」按下測試且模型變更時平行呼叫 | 管理認證（限 D1 模式） | 獨立寫入 `store('proxy_test_models')[fp]` 並同步記憶體快照，不遞增 `app_settings.version`。 |
+| `POST /api/proxy/test` | 「`代理转发`」單張金鑰點「`测试`」或批量並發探測（帶 `defer_write: true`） | 管理認證（限 D1 模式） | 直接向服務商 `api_base` 發一筆非串流探測（`"only reply 1."` / 上限 `8` token ＋ `extra_body`，`redirect: "manual"`）；單卡模式當場更新帳本（成功立即歸零解禁），批量 `defer_write: true` 模式不寫 D1 留待 `test-commit` 單次提交；皆不寫入 `proxy_logs` 與 `last_used_at`。 |
+| `POST /api/proxy/test-commit` | 「`代理转发`」批量測試全部探測完成後呼叫一次 | 管理認證（限 D1 模式） | 以單一 `db.batch()`（按 90 參數分塊 `IN (...)`）一次提交整批金鑰的成功解禁與失敗累加，並同步記憶體快照與 `state_seq`。 |
+| `POST /api/proxy/recover` | 「`代理转发`」單把點「`恢复`」（傳 `{ fp, id }`）或工具列點「`恢复所有密钥`」（傳 `{ fp, all: true }`） | 管理認證（限 D1 模式） | 將指定列（或該服務商所有 `disabled = 1` 列）清為 `disabled = 0, fail_count = 0`，並即時同步記憶體快照。 |
+| `POST /api/proxy/disable` | 「`代理转发`」單把點「`禁用`」（傳 `{ fp, id }`） | 管理認證（限 D1 模式） | 將指定列設為 `disabled = 1`（保留既有 `fail_count`），並即時同步記憶體快照。 |
+| `GET /api/proxy/logs` | 切換／篩選「`请求记录`」分頁，或點擊單筆開啟詳情彈窗／按需複製歷史舊鑰（`?id=`）；換頁為前端每頁 10 筆純客戶端操作，不打 API | 管理認證（限 D1 模式） | API Key 紀錄於列表模式僅回傳遮罩 `key_masked`，Codex 紀錄直接顯示帳號 Email（無複製鈕）；`?id=` 模式主鍵直查完整去敏內容、上游網址 `upstream_url`（Codex 自動解析為 `https://chatgpt.com/backend-api/codex/responses`）、`user_agent`、`client_ip` 與明文 `api_key`。 |
+| `/api/codex/*` | 前端 Codex 分頁、GHA `codex_check.py` 與本地 `codex-proxy/` | 管理認證（限 D1 模式） | 涵蓋帳號清單／啟停／刪除／匯入匯出、代理禁用與恢復、集中 Refresh（20 秒 `refreshing_until` 原子租約）、`sync`、`oauth`、`status` 與 `logs`（`POST /api/codex/logs` 順帶以 60 秒節流更新 `last_used_at` 並推進 `state_seq`；完整契約見 [codex-integration-plan-1205.md](./codex-integration-plan-1205.md) 第 6.2 節）。 |
 | `* /proxy/{alias}/...` | 外部呼叫軟體送出 AI 請求 | `app_settings.proxy_password`（`Bearer` / `x-api-key` / `x-goog-api-key`） | 記憶體快照驗密與游標挑鑰 → 標頭淨化（剝除 `Location`/IP/Cookie）與 `redirect: "manual"` 直連上游 → 非 2xx 換鑰重試（最多 3 次，每次嘗試獨立寫入一筆紀錄） → `tee()` 串流直通並於 `ctx.waitUntil` 單次 `db.batch()` 寫入帳本與 `proxy_logs`（超過 9,990 筆自動清除）。 |
 
 ---
@@ -406,11 +413,11 @@ flowchart TD
 #### 三、其餘重要跨端規則精要
 
 - **全站統一圖示複製按鈕**（`frontend/`）：五個分頁裡所有複製動作（包含「`测试结果`」`API Keys` 各列右側的單筆複製鈕、「`失效密钥`」清單、「`轮询转发`」的轉發網址與金鑰小卡，以及「`请求记录`」表格與詳情彈窗）**一律共用統一的剪貼簿複製回饋與圖示按鈕（`.copy-btn.btn-icon`）**（優先 Clipboard API，失敗自動退回建立隱藏 `textarea`，並顯示即時 Toast 提示）。
-- **嚴格 CSP 與安全防線**（`public/_worker.js` ＋ `boot.js` ＋ `app.js`）：安全標頭全數於 `public/_worker.js` 出口統一附加；`script-src 'self'`（主題腳本獨立為 `boot.js`）、`style-src 'self'` 禁止任何 `style=""`、`connect-src` 僅放行自身與 `discord.com`／`discordapp.com`。
-- **測試引擎關鍵細節**（`async_test_keys.py` ＋ `app.js`）：
-  - 全程採用**純非串流**請求（`stream=False`／Google `:generateContent`），`MAX_CONCURRENCY = 2`、`TOTAL_TIMEOUT = 20s`、`MAX_OUTPUT_TOKENS = 512`（單金鑰服務商連測 2 輪，間隔 `2.0` 秒）。
+- **嚴格 CSP 與安全防線**（`src/index.ts` ＋ `public/boot.js` ＋ `frontend/`）：安全標頭全數於 Worker 出口統一附加；`script-src 'self'`（主題腳本獨立為 `boot.js`）、`style-src 'self'` 禁止任何 `style=""`、`connect-src` 僅放行自身與 `discord.com`／`discordapp.com`。
+- **測試引擎關鍵細節**（`async_test_keys.py` ＋ `codex_check.py`）：
+  - `async_test_keys.py` 全程採用**純非串流**請求（`stream=False`／Google `:generateContent`），`MAX_CONCURRENCY = 2`、`TOTAL_TIMEOUT = 20s`、`MAX_OUTPUT_TOKENS = 512`（單金鑰服務商連測 2 輪，間隔 `2.0` 秒）。
   - 取消 `429`/`408` 重試與串流降級：嚴格要求 **HTTP `200..299`（且含正文或思考內容）為成功**，其餘非 `2xx` 或異常皆為失敗（本地超時主動切斷統一記為 **`499`**，連線例外記為 **`500`**）；熔斷跳過僅限 **`HTTP 401`**（移除 `403`／`balance`／`quota` 判死），結果頁同步移除 `avg TTFT` 欄。
   - 先對完整文字檢核 `"323"` 決定 `answer_verified`，再各自對 `content` 與 `thinking` 做頭尾各 `1024` 字元（上限 `2048`）裁切；本機執行僅在 **`Ctrl+C` 中斷**時將未完進度寫入 `checkpoint.json` 供手動續跑。
   - Python `normalize_message()`（忽略 ASCII 括號附註並將 `[0-9]+` 換為 `<n>`）於寫入期直接將失敗金鑰整合為 `invalid_groups`，每組僅保存一份代表 `error_reason` 與 `error_detail`，前端直接渲染。
-- **失效密鑰衍生檢視與介面統一**（`_worker.js` ＋ `app.js`）：失效清單不另存，`GET /api/dead-keys` 由各卡片 `results:{fp}` 的 `invalid_groups` 即時衍生；前端統一以 `別名 || host`（同主機多格式卡片時以 `名稱 - 格式` 區分）顯示「供应商」，表格採桌機 6+`***`+3／手機 6+`***`+1 響應式遮罩，桌機下拉選單漸進強化為固定寬度平面彈窗。
-- **離線品質保障**（`scripts/` ＋ `tests/`）：開發品質由 `npm run check`（34 個 JS 檔語法把關）、`npm test`（75 項全離線回歸與前端不變量測試）與 `tests/test_async_engine.py`（Python 離線測試引擎回歸檢查）共同把關。
+- **失效密鑰衍生檢視與介面統一**（`src/` ＋ `frontend/`）：失效清單不另存，`GET /api/dead-keys` 由各卡片 `results:{fp}` 的 `invalid_groups` 即時衍生；前端統一以 `别名 (格式)` 顯示一般服務商（Codex 單獨顯示 `codex`），表格採桌機 6+`***`+3／手機 6+`***`+1 響應式遮罩，平板與手機（`<= 1024px`）導覽列自動切入右側抽屜選單，原生 `<dialog>` 彈窗全面套用安全區留白。
+- **離線品質保障**（`scripts/` ＋ `tests/`）：開發品質由 `npm run check`（`tsc --noEmit` ＋ esbuild 打包與語法檢核）、`npm test`（111 項 Node 全離線回歸與前端不變量測試）與 `python -m unittest discover -s tests -p "test_*.py"`（51 項 Python 離線測試）共同把關。
