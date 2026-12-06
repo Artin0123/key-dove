@@ -58,9 +58,9 @@ def is_cloudflare_block(body):
 
 def describe_failure(status, body):
     if is_cloudflare_block(body):
-        return f"blocked by Cloudflare (HTTP {status})"
+        return f"{status} blocked by Cloudflare"
     compact = " ".join(body.split())[:240]
-    return f"HTTP {status}: {compact}" if compact else f"HTTP {status}"
+    return f"{status} {compact}" if compact else str(status)
 
 
 # ── key-hub 面板 API client ─────────────────────────────────────────────────
@@ -144,25 +144,19 @@ def fetch_usage(access_token, account_id):
             status = res.status
     except HTTPError as err:
         body = err.read().decode("utf-8", "replace")
-        if is_cloudflare_block(body):
-            raise UpstreamError(
-                "usage_failed",
-                f"usage fetch failed: {describe_failure(err.code, body)}",
-                err.code,
-            ) from err
         raise UpstreamError(
             "usage_failed",
-            f"usage fetch failed: {describe_failure(err.code, body)}",
+            describe_failure(err.code, body),
             err.code,
         ) from err
     except URLError as err:
         raise UpstreamError(
-            "usage_failed", f"usage request failed: {err.reason}"
+            "usage_failed", f"{err.reason}"
         ) from err
 
     if status != 200:
         raise UpstreamError(
-            "usage_failed", f"usage fetch failed: {describe_failure(status, body)}",
+            "usage_failed", describe_failure(status, body),
             status,
         )
     try:
@@ -301,7 +295,7 @@ def send_hi(access_token, account_id, model):
             if is_cloudflare_block(payload):
                 raise UpstreamError(
                     "hi_failed",
-                    f"hi failed: {describe_failure(status, payload)}",
+                    describe_failure(status, payload),
                     status,
                 )
             return status, describe_failure(status, payload)
@@ -579,7 +573,9 @@ def post_discord(webhook_url, messages):
                     continue
                 raise RuntimeError(
                     f"Discord webhook failed: HTTP {err.code} {body[:200]}"
-                )
+                ) from err
+            except URLError as err:
+                raise RuntimeError(f"Discord webhook failed: {err.reason}") from err
         else:
             raise RuntimeError("Discord webhook rate limited")
 

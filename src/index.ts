@@ -159,7 +159,7 @@ app.post("/api/codex/accounts/:id/refresh", (c) =>
 );
 app.post("/api/codex/import", (c) => handleCodexImport(c.req.raw, c.env));
 app.get("/api/codex/export", (c) =>
-  handleCodexExport(c.req.raw, c.env, new URL(c.req.url)),
+  handleCodexExport(c.req.raw, c.env),
 );
 app.get("/api/codex/config", (c) =>
   handleGetCodexConfig(c.req.raw, c.env),

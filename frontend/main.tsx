@@ -6,15 +6,15 @@ import { ResultsTab } from "./components/ResultsTab";
 import { DeadKeysTab } from "./components/DeadKeysTab";
 import { ProxyTab } from "./components/ProxyTab";
 import { LogsTab } from "./components/LogsTab";
-import { CodexTab } from "./components/CodexTab";
+import { CodexModeSwitch, type SourceMode } from "./components/CodexTab";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { EditorDialog } from "./components/EditorDialog";
 import { ScrollToTop } from "./components/ScrollToTop";
 import { providerFingerprint, extractHost } from "../shared/utils";
 import { showProxyToast, dismissProxyToast } from "./toast";
-import type { AppSettings, ProviderConfig, DeadKeyRecord, ProxyLogRecord } from "../shared/types";
+import type { AppSettings, ProviderConfig, DeadKeyRecord, ProxyLogRecord, CodexAccount } from "../shared/types";
 
-export type TabKey = "config" | "results" | "deadkeys" | "proxy" | "logs" | "codex";
+export type TabKey = "config" | "results" | "deadkeys" | "proxy" | "logs";
 
 export function App() {
   const [isSignedIn, setIsSignedIn] = useState<boolean>(() => {
@@ -55,11 +55,40 @@ export function App() {
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingProviderIndex, setEditingProviderIndex] = useState<number | null>(null);
   const [isRunning, setIsRunning] = useState(false);
+  const [sourceMode, setSourceMode] = useState<SourceMode>("apikey");
+  const [codexAccounts, setCodexAccounts] = useState<CodexAccount[]>([]);
+  const [codexLoaded, setCodexLoaded] = useState(false);
 
   const reqSeqRef = useRef<number>(0);
+  const codexSeqRef = useRef<number>(0);
   const proxyStateSeqRef = useRef<number | undefined>(undefined);
   const proxyPollInFlightRef = useRef<boolean>(false);
   const isKvMode = storageBackend === "kv";
+  const isCodexMode = !isKvMode && sourceMode === "codex";
+
+  const loadCodexAccounts = async () => {
+    const seq = ++codexSeqRef.current;
+    try {
+      const res = await api.getCodexAccounts();
+      if (seq !== codexSeqRef.current) return;
+      if (res?.ok && Array.isArray(res.accounts)) {
+        setCodexAccounts(res.accounts);
+        setCodexLoaded(true);
+      } else if (res?.error && res.error !== "Unauthorized") {
+        showToast(res.error, { type: "fail" });
+      }
+    } catch { }
+  };
+
+  const handleSourceModeChange = (next: SourceMode) => {
+    setSourceMode(next);
+    if (next === "codex" && (activeTab === "deadkeys" || activeTab === "proxy")) {
+      setActiveTab("config");
+    }
+    if (next === "codex" && !isKvMode && !codexLoaded) {
+      loadCodexAccounts();
+    }
+  };
 
   const showToast = showProxyToast;
   const dismissToast = dismissProxyToast;
@@ -110,6 +139,9 @@ export function App() {
       await api.logout();
     } catch { }
     setIsSignedIn(false);
+    setSourceMode("apikey");
+    setCodexAccounts([]);
+    setCodexLoaded(false);
     try {
       localStorage.removeItem("atk_signed_in");
     } catch { }
@@ -125,6 +157,9 @@ export function App() {
         setSettings(res.settings);
         if (res.storage_backend) {
           setStorageBackend(res.storage_backend);
+        }
+        if (res.storage_backend !== "kv") {
+          loadCodexAccounts();
         }
       } else if (res?.status === 401 || res?.error === "Unauthorized") {
         setIsSignedIn(false);
@@ -436,7 +471,8 @@ export function App() {
               type="button"
               class={`tab-btn ${activeTab === "deadkeys" ? "active" : ""}`}
               data-tab="deadkeys"
-              onClick={() => handleTabChange("deadkeys")}
+              disabled={isCodexMode}
+              onClick={() => !isCodexMode && handleTabChange("deadkeys")}
             >
               失效密钥
             </button>
@@ -445,7 +481,8 @@ export function App() {
                 type="button"
                 class={`tab-btn ${activeTab === "proxy" ? "active" : ""}`}
                 data-tab="proxy"
-                onClick={() => handleTabChange("proxy")}
+                disabled={isCodexMode}
+                onClick={() => !isCodexMode && handleTabChange("proxy")}
               >
                 轮询转发
               </button>
@@ -460,18 +497,14 @@ export function App() {
                 请求记录
               </button>
             )}
-            {!isKvMode && (
-              <button
-                type="button"
-                class={`tab-btn ${activeTab === "codex" ? "active" : ""}`}
-                data-tab="codex"
-                onClick={() => handleTabChange("codex")}
-              >
-                Codex 帐号
-              </button>
-            )}
           </nav>
           <div class="topbar-actions">
+            {!isKvMode && (
+              <CodexModeSwitch
+                mode={sourceMode}
+                onChange={handleSourceModeChange}
+              />
+            )}
             <button
               id="settings-btn"
               type="button"
@@ -479,6 +512,14 @@ export function App() {
               onClick={() => setIsSettingsOpen(true)}
             >
               设定
+            </button>
+            <button
+              id="logout-btn"
+              class="btn btn-secondary"
+              type="button"
+              onClick={handleLogout}
+            >
+              登出
             </button>
             <button
               id="theme-toggle"
@@ -489,14 +530,6 @@ export function App() {
               onClick={toggleTheme}
             >
               {theme === "dark" ? "🌙" : "☀️"}
-            </button>
-            <button
-              id="logout-btn"
-              class="btn btn-ghost"
-              type="button"
-              onClick={handleLogout}
-            >
-              登出
             </button>
           </div>
         </div>
@@ -519,6 +552,11 @@ export function App() {
               onToggleDisabled={handleToggleDisabled}
               onBulkEnable={(indices) => handleBulkToggle(indices, true)}
               onBulkDisable={(indices) => handleBulkToggle(indices, false)}
+              isCodexMode={isCodexMode}
+              codexAccounts={codexAccounts}
+              codexLoaded={codexLoaded}
+              onReloadCodex={loadCodexAccounts}
+              onToast={showToast}
             />
           )}
 
@@ -526,6 +564,9 @@ export function App() {
             <ResultsTab
               results={resultsData}
               isRunning={isRunning}
+              isCodexMode={isCodexMode}
+              codexAccounts={codexAccounts}
+              codexLoaded={codexLoaded}
               onRunNow={() => {
                 if (settings?.github_url) {
                   window.open(settings.github_url, "_blank");
@@ -589,8 +630,6 @@ export function App() {
               }
             />
           )}
-
-          {!isKvMode && activeTab === "codex" && <CodexTab onToast={showToast} />}
         </main>
       </div>
 

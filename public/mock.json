@@ -1619,9 +1619,7 @@
     "started_at": "2026-05-20T02:10:33Z"
   },
   "codex_config": {
-    "repo_url": "",
-    "manual_mode": "usage",
-    "discord_webhook_url": ""
+    "manual_mode": "usage"
   },
   "codex_accounts": [
     {
@@ -1629,89 +1627,86 @@
       "email": "a@example.com",
       "account_id": "acct-aaaa1111",
       "plan_type": "plus",
-      "expires_at": 1767225600000,
+      "expires_at": 1797415200000,
       "enabled": true,
-      "disabled": false,
       "usage": {
-        "fetchedAt": 1765000000,
+        "fetchedAt": 1796551200,
         "planType": "plus",
         "windows": [
           {
             "name": "primary",
             "usedPercent": 12.5,
             "windowSeconds": 18000,
-            "resetAt": 1765018000,
-            "resetAfterSeconds": 18000
+            "resetAt": 1796565600,
+            "resetAfterSeconds": 14400
           },
           {
             "name": "secondary",
             "usedPercent": 35,
             "windowSeconds": 604800,
-            "resetAt": 1765518000,
-            "resetAfterSeconds": 604800
+            "resetAt": 1796983200,
+            "resetAfterSeconds": 432000
           }
         ]
       },
       "usage_error": null,
       "last_run": {
-        "at": "2026-12-06T00:05:00.000Z",
+        "at": "2026-12-06T08:05:00+08:00",
         "mode": "hi",
         "status": "sent",
-        "reason": "窗口 primary",
+        "reason": "",
         "upstream_error": null
       },
-      "updated_at": 1764960300000
+      "updated_at": 1796515500000
     },
     {
       "id": "mock-codex-2",
       "email": "b@example.com",
       "account_id": "acct-bbbb2222",
       "plan_type": "pro",
-      "expires_at": 1767225600000,
-      "enabled": true,
-      "disabled": true,
+      "expires_at": 1797415200000,
+      "enabled": false,
       "usage": {
-        "fetchedAt": 1765000000,
+        "fetchedAt": 1796551200,
         "planType": "pro",
         "windows": [
           {
             "name": "primary",
             "usedPercent": 100,
             "windowSeconds": 18000,
-            "resetAt": 1765018000,
-            "resetAfterSeconds": 18000
+            "resetAt": 1796562000,
+            "resetAfterSeconds": 10800
           },
           {
             "name": "secondary",
             "usedPercent": 42,
             "windowSeconds": 604800,
-            "resetAt": 1765518000,
-            "resetAfterSeconds": 604800
+            "resetAt": 1796896800,
+            "resetAfterSeconds": 345600
           }
         ]
       },
       "usage_error": null,
       "last_run": {
-        "at": "2026-12-06T00:06:00.000Z",
+        "at": "2026-12-06T08:06:00+08:00",
         "mode": "hi",
         "status": "failed",
-        "reason": "hi failed: HTTP 429: rate limited",
-        "upstream_error": "HTTP 429: rate limited"
+        "reason": "429 Too Many Requests: Rate limit reached for gpt-6-luna on requests per 5 hours window, please retry later",
+        "upstream_error": "429 Too Many Requests: Rate limit reached for gpt-6-luna on requests per 5 hours window, please retry later"
       },
-      "updated_at": 1764960360000
+      "updated_at": 1796515560000
     },
     {
       "id": "mock-codex-3",
-      "email": "",
+      "email": "c@example.com",
       "account_id": "acct-cccc3333",
       "plan_type": "free",
-      "expires_at": 1767225600000,
+      "expires_at": 1797415200000,
       "enabled": false,
-      "disabled": false,
       "usage": null,
-      "usage_error": "usage fetch failed: HTTP 401: unauthorized",
+      "usage_error": "401 unauthorized",
       "last_run": null,
-      "updated_at": 1764960000000
+      "updated_at": 1796515200000
     }
   ]
 }

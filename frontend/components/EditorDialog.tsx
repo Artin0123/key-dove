@@ -471,7 +471,7 @@ export function EditorDialog({
       id="editor-overlay"
       isOpen={isOpen}
       onClose={onClose}
-      title={provider ? "编辑服务商" : "新增服务商"}
+      title={provider ? "编辑来源" : "新增来源"}
       footerClassName="modal-footer-stack"
       footer={
         <>

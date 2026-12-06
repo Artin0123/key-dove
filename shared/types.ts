@@ -129,7 +129,6 @@ export interface CodexAccount {
   plan_type: string;
   expires_at: number;
   enabled: boolean;
-  disabled: boolean;
   usage: CodexUsageSnapshot | null;
   usage_error: string | null;
   last_run: CodexRunRecord | null;
@@ -137,9 +136,7 @@ export interface CodexAccount {
 }
 
 export interface CodexConfig {
-  repo_url: string;
   manual_mode: "hi" | "usage";
-  discord_webhook_url: string;
 }
 
 export interface ProxyLogRecord {

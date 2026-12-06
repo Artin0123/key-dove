@@ -95,9 +95,7 @@ export async function apiRequest<T = any>(
         }
         if (!mock.codex_config) {
           mock.codex_config = (mock as any).codex_config || {
-            repo_url: "",
             manual_mode: "usage",
-            discord_webhook_url: "",
           };
         }
         let body: any = {};
@@ -111,7 +109,6 @@ export async function apiRequest<T = any>(
         if (path.startsWith("/api/codex/accounts/enabled")) {
           for (const a of findMany(body.ids || [])) {
             if (typeof body.enabled === "boolean") a.enabled = body.enabled;
-            if (typeof body.disabled === "boolean") a.disabled = body.disabled;
           }
           return { ok: true } as any;
         }
@@ -121,7 +118,7 @@ export async function apiRequest<T = any>(
         }
         if (path.startsWith("/api/codex/accounts/oauth")) {
           const id = `mock-codex-${accounts.length + 1}`;
-          accounts.push({ id, ...body, enabled: true, disabled: false, usage: null, usage_error: null, last_run: null, updated_at: Date.now() });
+          accounts.push({ id, ...body, enabled: true, usage: null, usage_error: null, last_run: null, updated_at: Date.now() });
           return { ok: true, id } as any;
         }
         if (path.startsWith("/api/codex/accounts")) {
@@ -142,7 +139,6 @@ export async function apiRequest<T = any>(
               plan_type: item.plan_type || "",
               expires_at: item.expires_at || 0,
               enabled: true,
-              disabled: false,
               usage: null,
               usage_error: null,
               last_run: null,
@@ -152,10 +148,7 @@ export async function apiRequest<T = any>(
           return { ok: true, imported: items.length - errors.length, errors } as any;
         }
         if (path.startsWith("/api/codex/export")) {
-          const url = new URL(path, "http://localhost");
-          const ids = (url.searchParams.get("ids") || "").split(",").filter(Boolean);
-          const picked = ids.length ? findMany(ids) : accounts;
-          const cpa = picked.map((a) => ({
+          const cpa = accounts.map((a) => ({
             id_token: "",
             access_token: "mock-access-token",
             refresh_token: "mock-refresh-token",
@@ -185,7 +178,10 @@ export async function apiRequest<T = any>(
                 access_token: "mock-access-token",
                 refresh_token: "mock-refresh-token",
               })),
-            config: mock.codex_config,
+            config: {
+              ...mock.codex_config,
+              discord_webhook_url: mock.settings?.discord_webhook_url || "",
+            },
           } as any;
         }
         if (path.startsWith("/api/codex/status")) {
@@ -527,10 +523,10 @@ export const api = {
   // ── Codex 帳號（D1 限定）──
   getCodexAccounts: () =>
     apiRequest<{ ok: boolean; accounts: CodexAccount[] }>("/api/codex/accounts"),
-  codexSetEnabled: (ids: string[], patch: { enabled?: boolean; disabled?: boolean }) =>
+  codexSetEnabled: (ids: string[], enabled: boolean) =>
     apiRequest("/api/codex/accounts/enabled", {
       method: "POST",
-      body: JSON.stringify({ ids, ...patch }),
+      body: JSON.stringify({ ids, enabled }),
     }),
   codexDeleteAccounts: (ids: string[]) =>
     apiRequest("/api/codex/accounts/delete", {
@@ -545,10 +541,7 @@ export const api = {
         body: JSON.stringify({ accounts: items }),
       },
     ),
-  codexExport: (ids: string[]) => {
-    const query = ids.length ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
-    return apiRequest(`/api/codex/export${query}`);
-  },
+  codexExport: () => apiRequest("/api/codex/export"),
   getCodexConfig: () =>
     apiRequest<{ ok: boolean; config: CodexConfig }>("/api/codex/config"),
   saveCodexConfig: (config: CodexConfig) =>

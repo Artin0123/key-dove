@@ -7,6 +7,8 @@ import {
 } from "../../shared/utils";
 import { CopyButton } from "./CopyButton";
 import { SampleModal } from "./SampleModal";
+import { CodexResultsView } from "./CodexTab";
+import type { CodexAccount } from "../../shared/types";
 
 export interface ResultsTabProps {
   bundles?: any[];
@@ -14,6 +16,9 @@ export interface ResultsTabProps {
   isRunning: boolean;
   onRunNow: () => void;
   onCopy?: (text: string) => void;
+  isCodexMode?: boolean;
+  codexAccounts?: CodexAccount[];
+  codexLoaded?: boolean;
 }
 
 export function ResultsTab({
@@ -22,6 +27,9 @@ export function ResultsTab({
   isRunning,
   onRunNow,
   onCopy,
+  isCodexMode = false,
+  codexAccounts = [],
+  codexLoaded = false,
 }: ResultsTabProps) {
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [openInvGroups, setOpenInvGroups] = useState<Record<string, boolean>>({});
@@ -72,13 +80,17 @@ export function ResultsTab({
         <div>
           <div class="results-title-row">
             <h2>测试结果</h2>
-            {isRunning && (
+            {!isCodexMode && isRunning && (
               <span id="results-running-badge" class="running-status">
                 ⏳ 执行中
               </span>
             )}
           </div>
-          <p class="muted">查看最新排程执行或手动执行的完整测试报表。</p>
+          <p class="muted">
+            {isCodexMode
+              ? "查看 Codex 账号最新巡检额度与状态。"
+              : "查看最新排程执行或手动执行的完整测试报表。"}
+          </p>
         </div>
         <div class="panel-head-actions">
           <button
@@ -92,7 +104,9 @@ export function ResultsTab({
         </div>
       </div>
 
-      {withResults.length === 0 ? (
+      {isCodexMode ? (
+        <CodexResultsView accounts={codexAccounts} loaded={codexLoaded} />
+      ) : withResults.length === 0 ? (
         <div id="results-empty" class="state-card">
           {isRunning
             ? "测试正在进行中，尚无历史结果。"

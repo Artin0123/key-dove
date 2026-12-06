@@ -247,6 +247,15 @@ a:focus-visible,
     flex-wrap: wrap;
 }
 
+.topbar-actions .btn {
+    font-weight: 600;
+    color: var(--text-muted);
+}
+
+.topbar-actions .btn:hover:not(:disabled) {
+    color: var(--text);
+}
+
 .hidden-desktop {
     display: none;
 }

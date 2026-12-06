@@ -93,15 +93,10 @@ export const codexIdsSchema = z.object({
     .min(1, "ids 不能为空"),
 });
 
-export const codexEnabledSchema = z
-  .object({
-    ids: z.array(z.string().min(1)).min(1, "ids 不能为空"),
-    enabled: z.boolean().optional(),
-    disabled: z.boolean().optional(),
-  })
-  .refine((d) => d.enabled !== undefined || d.disabled !== undefined, {
-    message: "enabled / disabled 至少择一",
-  });
+export const codexEnabledSchema = z.object({
+  ids: z.array(z.string().min(1)).min(1, "ids 不能为空"),
+  enabled: z.boolean(),
+});
 
 export const codexRefreshSchema = z.object({
   force: z.boolean().optional(),
@@ -112,7 +107,7 @@ export const codexStatusUpdateSchema = z.object({
   usage: z.any().optional(),
   usage_error: z.string().nullable().optional(),
   last_run: z.any().optional(),
-  disabled: z.boolean().optional(),
+  enabled: z.boolean().optional(),
 });
 
 export const codexStatusSchema = z.object({

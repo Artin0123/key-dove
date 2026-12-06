@@ -87,7 +87,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 > - 前端介面：編輯 `frontend/*.tsx` 或 `public/` 樣式。
 > - 構建產物：執行 `npm run build`（呼叫 `scripts/build.mjs`，由 `esbuild` 於毫秒內生成 `public/_worker.js` 與 `public/dist/bundle.js`）。
 > - 型別檢驗：執行 `npm run check`（`tsc --noEmit` 搭配構建檢查）。
-> - 完整测试：執行 `npm test`（107 項單元與整合測試；另有 `python -m unittest tests/test_codex_check.py` 驗證 Codex 巡檢腳本）。
+> - 完整测试：執行 `npm test`（108 項單元與整合測試；另有 `python -m unittest tests/test_codex_check.py` 驗證 7 項 Codex 巡檢腳本測試）。
 
 ## 快速开始
 
@@ -167,11 +167,11 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 ### 1.4 Codex 帐号管理（需 D1）
 
-「Codex 帐号」分页仅于 `STORAGE_BACKEND=d1` 时显示，用于管理 ChatGPT / Codex 帐号凭证与每日保活巡检（完整设计见 `docs/codex-integration-plan-1205.md`）：
+仅于 `STORAGE_BACKEND=d1` 时显示，通过顶部栏「设定」左侧的 `API Key` / `Codex 账号` 切换器进入（切换后「失效密钥」与「轮询转发」分页不可点击），共用「来源管理」、「测试结果」与「应用设定」（完整设计见 `docs/codex-integration-plan-1205.md`）：
 
-1. **导入帐号**：点击「导入 CPA JSON」选择自旧站导出的 CPA 凭证文件（单笔物件或阵列皆可；以 `account_id` 去重 upsert）。也可由本地代理 OAuth 登入后自动上传。
-2. **每日巡检与保活**：`.github/workflows/codex-check.yml` 每日 UTC 00:00 自动执行 `codex_check.py`（零依赖，无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`）：查额度 → 窗口未开始倒数才送 hi → 结果写回面板；手动 `workflow_dispatch` 依「设定」中的手动模式（仅查额度／查额度＋送 hi）。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
-3. **代理停用状态**：本地代理遇 429 或连续失败时自动标记「已停用」，可于此分页单笔「恢复」或勾选后「恢复选中」；不影响每日保活。
+1. **来源管理（Codex 账号）**：卡片布局管理账号启用状态与到期时间；右上角提供「全部导出」「启用选中」「停用选中」「导入账号」（CPA 格式 `.json`，单笔物件或阵列皆可，以 `account_id` 去重 upsert）。也可由本地代理 OAuth 登入后自动上传。
+2. **每日巡检与测试结果**：`.github/workflows/codex-check.yml` 每日 UTC 00:00 自动执行 `codex_check.py`（零依赖，无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`）：查额度 → 窗口未开始倒数才送 hi → 结果写回面板；手动 `workflow_dispatch` 依「应用设定」中的 `Codex 手动巡检模式`（仅查额度／查额度＋送 hi），且直接共用主设定中的 Discord Webhook URL。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
+3. **统一启用与停用**：启用中的账号同时参与每日巡检与本地代理；本地代理遇 429 或连续失败达门槛时自动写入停用（`enabled = false`），可于「来源管理 → Codex 账号」勾选后手动「启用选中」恢复。
 
 ### 2. 配置 GitHub Actions 与填写设定
 

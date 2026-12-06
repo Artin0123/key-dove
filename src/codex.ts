@@ -225,26 +225,17 @@ export function toCpa(row: any): any {
 // ── Codex 設定（store 表單一 key）──────────────────────────────────────────
 
 export interface CodexConfig {
-  repo_url: string;
   manual_mode: "hi" | "usage";
-  discord_webhook_url: string;
 }
 
 export const DEFAULT_CODEX_CONFIG: CodexConfig = {
-  repo_url: "",
   manual_mode: "usage",
-  discord_webhook_url: "",
 };
 
 export function normalizeCodexConfig(raw: any): CodexConfig {
   const c = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
   return {
-    repo_url: typeof c.repo_url === "string" ? c.repo_url.trim() : "",
     manual_mode: c.manual_mode === "hi" ? "hi" : "usage",
-    discord_webhook_url:
-      typeof c.discord_webhook_url === "string"
-        ? c.discord_webhook_url.trim()
-        : "",
   };
 }
 

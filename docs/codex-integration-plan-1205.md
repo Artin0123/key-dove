@@ -1,7 +1,7 @@
 # Codex 帳號整合與本地多帳號代理規劃書
 
 > 日期：2026-12-06  
-> 狀態：架構定案（尚未實作）  
+> 狀態：階段一（雲端 `key-hub`＋GHA 巡檢）已完成；階段二（本地代理）待實作  
 > 參考來源：[`Artin0123/gpt-checker`](https://github.com/Artin0123/gpt-checker) 既有實作與 `docs/pitfalls.md` 實測紀錄
 
 ---
@@ -10,7 +10,7 @@
 
 目前 `gpt-checker` 獨立負責 ChatGPT / Codex 帳號管理、每日 GitHub Actions 巡檢額度與送 `hi` 保活，而 `key-hub` 負責通用 API Key 測試、輪詢代理與請求日誌。本次規劃希望達成兩件事：
 
-1. **雲端整併進 `key-hub`**：將 `gpt-checker` 的帳號管理與每日巡檢整合進 `key-hub` 成為獨立分頁，改存進現有的 **Cloudflare D1**（取代 KV），統一入口、密碼與日誌檢視介面。
+1. **雲端整併進 `key-hub`**：將 `gpt-checker` 的帳號管理與每日巡檢整合進 `key-hub`（透過標題列切換 `API Key` / `Codex 账号` 共用「来源管理」「测试结果」與「应用设定」），改存進現有的 **Cloudflare D1**（取代 KV），統一入口、密碼與日誌檢視介面。
 2. **本地多帳號合併代理**：新增一支輕量本地 `.exe` 工具，以雲端 `key-hub` 為唯一帳號與 Token 帳本，對外提供單一 OpenAI **Responses API** 端點（`http://127.0.0.1:<port>/v1/responses`），將多個 Codex 帳號合併成一支 API 使用。
 
 ---
@@ -63,7 +63,6 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
   refresh_token TEXT NOT NULL,
   expires_at INTEGER NOT NULL DEFAULT 0,
   enabled INTEGER NOT NULL DEFAULT 1,
-  disabled INTEGER NOT NULL DEFAULT 0,
   refreshing_until INTEGER NOT NULL DEFAULT 0,
   usage_json TEXT,
   usage_error TEXT,
@@ -74,10 +73,8 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 - **時間戳單位統一為毫秒（ms，`Date.now()`）**：`expires_at`、`refreshing_until`、`updated_at` 與 `proxy_logs.ts` 一律使用 Unix 毫秒時間戳（對齊現有 `key_state` 與 `proxy_logs`）。
 - `id_token` 與 `plan_type` 一併保存，確保匯出 CPA JSON 時欄位完整無缺。
-- `enabled` 與 `disabled` 明確區隔（對齊現有 `key-hub` 的 `key_state.disabled` 設計，不另做自動冷卻計時恢復）：
-  - `enabled`：手動總開關；GHA 每天只幫 `enabled = 1` 的帳號巡檢額度與保活。
-  - `disabled`：本地代理遇 `429` 或連續失敗達門檻時自動標記 `disabled = 1` 並切換下一支帳號（不影響 GHA 每日保活），之後可於 `key-hub` 面板一鍵手動恢復。
-- `codex_config`（repo 網址、手動巡檢模式、Discord webhook 等）存於現有 `store` 表的單一 key（例如 `codex_config`）。
+- 統一採單一 `enabled` 狀態（不拆分成啟用／代理兩種狀態）：啟用即同時參與每日 GHA 巡檢與本地代理；若本地代理遇 `429` 或連續失敗達門檻，則直接寫回 `enabled = 0` 自動停用並切換下一支帳號，需回到面板手動重新啟用。
+- `codex_config`（僅存 `{ manual_mode }`）存於現有 `store` 表的單一 key（`codex_config`）；`Discord Webhook` 與 `GitHub Actions URL` 直接由主設定 `settings` 管理，`GET /api/codex/sync` 時一併帶上 `discord_webhook_url`。
 - 本地代理上報的轉發紀錄直接複用現有的 `proxy_logs` 表：
   - `alias = "codex"`
   - `provider_type = "codex"`
@@ -90,24 +87,24 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 驗證層直接沿用既有 `src/auth.ts` 的 `requireAuth()`（已統一支援面板 `Cookie` 與 `Authorization: Bearer <ADMIN_PASSWORD>`），不另建雙套驗證邏輯；所有端點皆為 D1 限定。
 
 #### 面板管理端點
-- `GET /api/codex/accounts`：列出帳號（不含明文 token）與最新額度／停用／巡檢狀態。
-- `POST /api/codex/accounts/enabled`：批次啟用 / 停用（含手動恢復代理 `disabled` 狀態）。
+- `GET /api/codex/accounts`：列出帳號（不含明文 token）與最新額度／啟用／巡檢狀態。
+- `POST /api/codex/accounts/enabled`：批次啟用 / 停用。
 - `POST /api/codex/accounts/delete`：批次刪除。
 - `POST /api/codex/import`：匯入 CPA JSON 格式（與匯出格式對稱）。
-- `GET /api/codex/export?ids=...`：匯出 CPA 格式 JSON。
-- `GET / PUT /api/codex/config`：讀取與更新 Codex 設定（repo 網址、手動模式、Discord webhook）。
+- `GET /api/codex/export`：全部匯出為 CPA 格式 JSON。
+- `GET / PUT /api/codex/config`：讀取與更新 Codex 手動巡檢模式等設定（Discord Webhook 與 GitHub Actions URL 直接共用 `key-hub` 主設定）。
 - *註：雲端不另做貼 callback 網址的備援 OAuth 流程；新帳號統一由本地一鍵 OAuth 上傳或雲端 CPA JSON 匯入寫入 D1，面板照常完整顯示與管理所有帳號。*
 
 #### GHA 與本地代理共用端點
-- `GET /api/codex/sync`：回傳所有啟用帳號（含 token、`disabled` 與最新 `usage` 額度）＋必要設定（供 GHA 與本地啟動同步共用）。
+- `GET /api/codex/sync`：回傳所有啟用帳號（含 token 與最新 `usage` 額度）＋必要設定（供 GHA 與本地啟動同步共用）。
 - `POST /api/codex/accounts/:id/refresh`：雲端集中刷新端點。先檢查 D1 中該帳號是否已被其他端換新（若仍有效直接回傳最新憑證）；若確實過期則以 `refreshing_until` 原子租約互斥，由 Worker 直連 `auth.openai.com/oauth/token` 換新並寫回 D1 後回傳。
 - `POST /api/codex/accounts/oauth`：供本地代理完成 `localhost:1455` OAuth 後，直接上傳新增或更新該帳號憑證。
-- `POST /api/codex/status`：支援整批或單筆／部分欄位更新，供 GHA 巡檢完寫回 `usage_json`、`usage_error`、`last_run_json`，以及供本地代理於低頻事件（遇 429 或連續失敗達門檻）背景寫回 `disabled = 1` 與錯誤摘要。
+- `POST /api/codex/status`：支援整批或單筆／部分欄位更新，供 GHA 巡檢完寫回 `usage_json`、`usage_error`、`last_run_json`，以及供本地代理於低頻事件（遇 429 或連續失敗達門檻）背景寫回 `enabled = false` 與錯誤摘要。
 - `POST /api/codex/logs`：供本地代理背景上報原始請求與回應 payload，直接寫入 `proxy_logs` 表。
 
 ### 3.4 前端與 GitHub Actions
 
-- **前端分頁**：新增 `frontend/components/CodexTab.tsx`，僅於 `storageBackend === "d1"` 時顯示於導覽列，沿用 `key-hub` 既有設計風格與 CSP 規範。
+- **前端整合**：不另開第 6 個導覽分頁，而是在標題列「设定」左側放置 `API Key` / `Codex 账号` 全局切換器（僅 `storageBackend === "d1"` 時顯示）；切到 Codex 模式時「失效密钥」與「轮询转发」不可點擊，並由「来源管理」顯示帳號卡片、`Codex` 手動模式整合進既有「应用设定」、「测试结果」顯示帳號巡檢表格，全部沿用 `key-hub` 既有設計風格與 CSP 規範。
 - **GitHub Actions**：新增獨立 workflow `.github/workflows/codex-check.yml`（每日定時 `0 0 * * *` UTC ＋手動 `workflow_dispatch`，設定 `concurrency` 避免並行 refresh），與現有測試 API Key 的 `main.yml` 各自獨立。
 
 ---
@@ -141,16 +138,16 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 3. **帳號選擇、故障轉移與低頻狀態回寫（單一 Sticky 模式）**：
    - 與通用 API Key 的輪詢不同，Codex 採**固定鎖定單一帳號用到沒額度才換下一個**（不分自動／手動兩種模式）；帳號切換與刷新流程皆以 `threading.Lock` 保護，避免多條併發請求同時觸發重複切換或誤計失敗次數。
    - 啟動時優先沿用 `config.json` 記錄的 `active_account_id`（若仍在雲端清單中且未停用）；若無設定檔、未記錄或該帳號已不可用，則自動挑選剩餘額度最高的可用帳號。於視窗清單點選其他帳號即可即時切換並寫回 `active_account_id`。
-   - 平常正常轉發不寫 D1；僅在**低頻異常事件**（遇 `429`／額度用盡，或連續失敗達門檻）時，先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景異步呼叫 `POST /api/codex/status` 將 `disabled = 1` 同步回 D1，之後於 `key-hub` 面板手動恢復即可。
+   - 平常正常轉發不寫 D1；僅在**低頻異常事件**（遇 `429`／額度用盡，或連續失敗達門檻）時，先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景異步呼叫 `POST /api/codex/status` 將 `enabled: false` 同步回 D1，之後於 `key-hub` 面板手動重新啟用即可。
 4. **Token 啟動同步與集中式刷新**：
-   - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token、`disabled` 狀態與額度。
+   - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token 與額度。
    - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-hub` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本地直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
 5. **本機 OAuth 一鍵登入 ＋ 原始 Payload 背景日誌上報**：
    - 點擊「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。
    - 每次轉發完成後，背景異步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-hub`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「請求日誌」分頁檢視本地客戶端看不到的原始請求／回應細節。
 
 #### 堅決不做在本地的功能（全部留在 `key-hub` 網頁）
-- 帳號刪除、批次啟用/停用與恢復、CPA JSON 匯入/匯出
+- 帳號刪除、批次啟用/停用、CPA JSON 匯入/匯出
 - 歷史請求日誌查詢、篩選與詳情檢視（統一回 `key-hub` 的請求日誌分頁看）
 - Discord Webhook 設定與 GHA 巡檢排程控制
 
@@ -158,9 +155,9 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 ## 5. 建議推進順序
 
-1. **階段一：雲端 `key-hub` 整合**
-   - 新增 D1 `codex_accounts` 表（含 `disabled`、`refreshing_until`）與 `src/codex*.ts` 後端 API（含雲端集中 refresh、部分狀態回寫、CPA JSON 匯入/匯出與日誌上報；省略雲端貼網址 OAuth）。
-   - 新增 `CodexTab.tsx`（D1 限定）與 `.github/workflows/codex-check.yml`。
+1. **階段一：雲端 `key-hub` 整合（已完成）**
+   - 新增 D1 `codex_accounts` 表（含 `enabled`、`refreshing_until`）與 `src/codex*.ts` 後端 API（含雲端集中 refresh、部分狀態回寫、CPA JSON 匯入/全部匯出與日誌上報；省略雲端貼網址 OAuth）。
+   - 於標題列整合 `API Key` / `Codex 账号` 切換器並實作 `CodexTab.tsx`（D1 限定）與 `.github/workflows/codex-check.yml`。
    - 從舊 `gpt-checker` 匯出帳號 CPA JSON 匯入至 `key-hub`，驗證每日巡檢與 Discord 通知正常後即可停用舊站。
 2. **階段二：本地零依賴 Python 代理工具**
    - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-hub` 的 `/api/codex/*` 端點。
@@ -213,14 +210,14 @@ DEFAULT_HI_MODEL = "gpt-6-luna"
 - **`usage_json` 結構**（對齊 `gpt-checker/src/lib/usage.ts`）：
   `{ "fetchedAt": 1765000000, "planType": "plus", "windows": [{ "name": "primary", "usedPercent": 12, "windowSeconds": 18000, "resetAt": 1765018000, "resetAfterSeconds": 18000 }] }`
 - **各端點統一回傳 `{ "ok": true, ... }`，錯誤統一回傳 `{ "error": "..." }`**（對齊現有 `key-hub`）：
-  - `GET /api/codex/accounts` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, expires_at, enabled, disabled, usage, usage_error, last_run, updated_at }] }`（不含任何明文 token）。
-  - `POST /api/codex/accounts/enabled` → Body：`{ ids: string[], enabled?: boolean, disabled?: boolean }`（至少擇一；恢復代理停用即傳 `{ ids, disabled: false }`）。
+  - `GET /api/codex/accounts` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, expires_at, enabled, usage, usage_error, last_run, updated_at }] }`（不含任何明文 token）。
+  - `POST /api/codex/accounts/enabled` → Body：`{ ids: string[], enabled: boolean }`。
   - `POST /api/codex/accounts/delete` → Body：`{ ids: string[] }`。
-  - `POST /api/codex/import` → Body：`{ accounts: CpaItem[] }` 或單筆 `CpaItem`，以 `account_id`（無則 `email`）去重 upsert。
-  - `GET /api/codex/sync` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, id_token, access_token, refresh_token, expires_at, enabled, disabled, usage, updated_at }], config: { ... } }`（僅回傳 `enabled = 1` 帳號）。
+  - `POST /api/codex/import` → Body：裸陣列 `CpaItem[]`、`{ accounts: CpaItem[] }` 或單筆 `CpaItem`，以 `account_id`（無則 `email`）去重 upsert。
+  - `GET /api/codex/sync` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, id_token, access_token, refresh_token, expires_at, enabled, usage, updated_at }], config: { ... } }`（僅回傳 `enabled = 1` 帳號）。
   - `POST /api/codex/accounts/:id/refresh` → Body：`{ force?: boolean }`。若 D1 裡 `expires_at - Date.now() >= 5 * 60 * 1000` 且非 `force`，直接回傳現有憑證；否則以 `UPDATE codex_accounts SET refreshing_until = ? WHERE id = ? AND refreshing_until < ?` 搶 20 秒租約（搶不到則短暫輪詢重讀後回傳最新值）。回傳 `{ ok: true, account: { id, access_token, refresh_token, id_token, expires_at, email, plan_type } }`。
   - `POST /api/codex/accounts/oauth` → Body：單筆 CPA 欄位物件（含 `access_token`、`refresh_token`、`id_token`、`account_id`、`email`、`plan_type`、`expires_at`），依 `account_id` upsert。
-  - `POST /api/codex/status` → Body：`{ updates: [{ id, usage?: object|null, usage_error?: string|null, last_run?: object|null, disabled?: boolean }] }`（只更新有傳入的欄位，GHA 批次與本地單筆共用）。
+  - `POST /api/codex/status` → Body：`{ updates: [{ id, usage?: object|null, usage_error?: string|null, last_run?: object|null, enabled?: boolean }] }`（只更新有傳入的欄位，GHA 批次與本地單筆共用）。
   - `POST /api/codex/logs` → Body：`{ ts, method, path, model?, stream?, status, ttfb_ms?, duration_ms?, account_label, error?, req_body?, res_body? }`，寫入 `proxy_logs`（`alias="codex"`, `provider_type="codex"`, `api_key=account_label`），並套用現有 `sanitizeLogBody()` 與 `PROXY_LOGS_CAP` 清理。
 - **本地 `config.json` 固定鍵名**：
   ```json
@@ -235,11 +232,11 @@ DEFAULT_HI_MODEL = "gpt-6-luna"
 
 ### 6.3 UI 最小元件清單（禁止自行加戲）
 
-#### 雲端 `frontend/components/CodexTab.tsx`
-- 必須直接複用現有 `public/style*.css` class、`Dialog.tsx`、`Icons.tsx` 與 `toast.ts`；**嚴禁新增前端依賴套件、嚴禁撰寫違反 CSP 的 inline `<script>` / `style` 屬性**。
-- 頁面結構僅包含兩塊：
-  1. **頂部操作列**：`匯入 CPA JSON` 鈕、`匯出已選` 鈕、`設定` 鈕（開 `Dialog` 編輯 repo 網址／手動模式／Discord webhook）、`批次啟用 / 停用 / 恢復 / 刪除` 操作鈕。
-  2. **帳號表格**：固定 6 欄 — `勾選框`、`Email（含 plan_type 標籤）`、`啟用狀態`、`代理狀態（正常 / 已停用＋單筆恢復鈕）`、`額度（primary / secondary 剩餘 % 與重置時間）`、`上次巡檢結果（時間與錯誤摘要）`。
+#### 雲端 `frontend/components/CodexTab.tsx`（整合於「来源管理」與「测试结果」）
+- 必須直接複用現有 `public/style*.css` class、`CopyButton.tsx` 與 `toast.ts`；**嚴禁新增前端依賴套件、嚴禁撰寫違反 CSP 的 inline `<script>` / `style` 屬性**。
+- **来源管理 → Codex 账号**：沿用 `.provider-grid` / `.provider-card` 卡片佈局（卡片內僅留「删除」鈕，不顯示 `account_id`）；右上角按鈕由左到右為 `全部导出`、`启用选中`、`停用选中`、`导入账号`（提示 `CPA 格式 (.json)`，與 `新增来源` 同寬）。
+- **测试结果 → Codex 账号**：固定 6 欄表格 — `Email`、`额度`（`主要`/`次要` 進度條＋剩餘 %）、`重置时间`（精確時間＋括號內 `--text-muted` 相對時間 `(剩 N 分/时/天)`，無條件進位）、`上次更新`、`状态码`、`错误讯息`（單行截斷＋最右側複製按鈕）。
+- **设定**：直接整合於既有 `SettingsDialog.tsx`（共用 Discord Webhook 與 GitHub Actions URL，僅於 D1 模式多一欄 `Codex 手动巡检模式`）。
 
 #### 本地 Tkinter 視窗（獨立資料夾，例如與 `api-test` 同層的 `codex-proxy/`，不混入 `api-test` 根目錄）
 - 視窗預設 `560×380`、深色平面風（底色對齊 `key-hub` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
@@ -248,7 +245,7 @@ DEFAULT_HI_MODEL = "gpt-6-luna"
   +----------------------------------------------------------+
   | ● 127.0.0.1:8787   目前帳號：user@example.com (plus)     |
   +----------------------------------------------------------+
-  | Email              | 5h 剩餘 | 7d 剩餘 | 狀態            |
+  | Email              | 主要    | 次要    | 狀態            |
   | ------------------ | ------- | ------- | --------------- |
   | ▶ a@example.com    |  88%    |  65%    | 使用中          |
   |   b@example.com    | 100%    | 100%    | 待命            |

@@ -5,7 +5,7 @@
 import { json, parseJsonObject } from "./utils";
 import { requireAuth } from "./auth";
 import { store, storageBackendName, ensureSchemaFor, hasD1 } from "./storage";
-import { isHttpUrl, D1_IN_CHUNK_SIZE } from "./settings";
+import { D1_IN_CHUNK_SIZE, SETTINGS_KEY } from "./settings";
 import { getDbState } from "./proxy-state";
 import { flushProxyWrites, sanitizeLogBody, summarizeErrorText } from "./proxy-logs";
 import {
@@ -86,7 +86,6 @@ function serializeAccountRow(row: any, withTokens = false): any {
     plan_type: row.plan_type || "",
     expires_at: Number(row.expires_at) || 0,
     enabled: !!row.enabled,
-    disabled: !!row.disabled,
     usage: parseJsonObject(row.usage_json),
     usage_error: row.usage_error || null,
     last_run: parseJsonObject(row.last_run_json),
@@ -103,6 +102,14 @@ function serializeAccountRow(row: any, withTokens = false): any {
 async function getCodexConfig(env: any): Promise<CodexConfig> {
   const raw = await store(env).get(CODEX_CONFIG_KEY);
   return normalizeCodexConfig(parseJsonObject(raw));
+}
+
+async function getMainDiscordWebhook(env: any): Promise<string> {
+  const mainRaw = await store(env).get(SETTINGS_KEY);
+  const main = parseJsonObject(mainRaw);
+  return typeof main?.discord_webhook_url === "string"
+    ? main.discord_webhook_url.trim()
+    : "";
 }
 
 // ── 面板管理端點 ───────────────────────────────────────────────────────────
@@ -152,25 +159,13 @@ export async function handleCodexSetEnabled(
   await ensureSchemaFor(db);
   const now = Date.now();
   const stmts: any[] = [];
-  if (parsed.data.enabled !== undefined) {
-    for (const chunk of chunkIds(parsed.data.ids)) {
-      const sql =
-        "UPDATE codex_accounts SET enabled = ?, updated_at = ? " +
-        `WHERE id IN (${chunk.map(() => "?").join(",")})`;
-      stmts.push(
-        db.prepare(sql).bind(parsed.data.enabled ? 1 : 0, now, ...chunk),
-      );
-    }
-  }
-  if (parsed.data.disabled !== undefined) {
-    for (const chunk of chunkIds(parsed.data.ids)) {
-      const sql =
-        "UPDATE codex_accounts SET disabled = ?, updated_at = ? " +
-        `WHERE id IN (${chunk.map(() => "?").join(",")})`;
-      stmts.push(
-        db.prepare(sql).bind(parsed.data.disabled ? 1 : 0, now, ...chunk),
-      );
-    }
+  for (const chunk of chunkIds(parsed.data.ids)) {
+    const sql =
+      "UPDATE codex_accounts SET enabled = ?, updated_at = ? " +
+      `WHERE id IN (${chunk.map(() => "?").join(",")})`;
+    stmts.push(
+      db.prepare(sql).bind(parsed.data.enabled ? 1 : 0, now, ...chunk),
+    );
   }
   await db.batch(stmts);
   return json({ ok: true });
@@ -203,10 +198,11 @@ export async function handleCodexDeleteAccounts(
   return json({ ok: true });
 }
 
-/** 依 account_id（無則 email）去重 upsert；保留既有 id、enabled/disabled 與額度狀態 */
+/** 依 account_id（無則 email）去重 upsert；保留既有 id、enabled 與額度狀態（oauth 重登時可選擇重新啟用） */
 async function upsertCodexCredentials(
   db: any,
   creds: CodexCredential[],
+  reactivate = false,
 ): Promise<number> {
   const existing = await db
     .prepare("SELECT id, account_id, email FROM codex_accounts")
@@ -236,9 +232,9 @@ async function upsertCodexCredentials(
         .prepare(
           "INSERT INTO codex_accounts (" +
             "id, email, account_id, plan_type, id_token, access_token, " +
-            "refresh_token, expires_at, enabled, disabled, refreshing_until, " +
+            "refresh_token, expires_at, enabled, refreshing_until, " +
             "usage_json, usage_error, last_run_json, updated_at" +
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, NULL, NULL, NULL, ?) " +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, ?) " +
             "ON CONFLICT(id) DO UPDATE SET " +
             "email = excluded.email, " +
             "account_id = excluded.account_id, " +
@@ -247,6 +243,7 @@ async function upsertCodexCredentials(
             "access_token = excluded.access_token, " +
             "refresh_token = excluded.refresh_token, " +
             "expires_at = excluded.expires_at, " +
+            (reactivate ? "enabled = 1, usage_error = NULL, " : "") +
             "updated_at = excluded.updated_at",
         )
         .bind(
@@ -315,35 +312,16 @@ export async function handleCodexImport(
 export async function handleCodexExport(
   request: Request,
   env: any,
-  url: URL,
 ): Promise<Response> {
   const blocked = await requireCodexD1(request, env);
   if (blocked) return blocked;
   const db = env.DB;
   await ensureSchemaFor(db);
 
-  const idsParam = (url.searchParams.get("ids") || "")
-    .split(",")
-    .map((s) => s.trim())
-    .filter(Boolean);
-  let rows: any[] = [];
-  if (!idsParam.length) {
-    const res = await db
-      .prepare("SELECT * FROM codex_accounts ORDER BY email ASC, id ASC")
-      .all();
-    rows = res.results || [];
-  } else {
-    const stmts = chunkIds(idsParam).map((chunk) =>
-      db
-        .prepare(
-          `SELECT * FROM codex_accounts WHERE id IN (${chunk.map(() => "?").join(",")}) ORDER BY email ASC, id ASC`,
-        )
-        .bind(...chunk),
-    );
-    const results = await db.batch(stmts);
-    for (const r of results) rows.push(...(r.results || []));
-  }
-
+  const res = await db
+    .prepare("SELECT * FROM codex_accounts ORDER BY email ASC, id ASC")
+    .all();
+  const rows = res.results || [];
   const items = rows.map(toCpa);
   // 匯出 CPA 格式 JSON：單筆回傳物件，多筆回傳陣列（與匯入格式對稱）
   return json(items.length === 1 ? items[0] : items);
@@ -375,27 +353,12 @@ export async function handlePutCodexConfig(
   }
 
   const existing = await getCodexConfig(env);
-  const next: CodexConfig = {
-    repo_url:
-      typeof body.repo_url === "string" ? body.repo_url.trim() : existing.repo_url,
-    manual_mode:
-      body.manual_mode === undefined
-        ? existing.manual_mode
-        : body.manual_mode,
-    discord_webhook_url:
-      typeof body.discord_webhook_url === "string"
-        ? body.discord_webhook_url.trim()
-        : existing.discord_webhook_url,
-  };
-  if (next.manual_mode !== "hi" && next.manual_mode !== "usage") {
+  const nextMode =
+    body.manual_mode === undefined ? existing.manual_mode : body.manual_mode;
+  if (nextMode !== "hi" && nextMode !== "usage") {
     return json({ error: "manual_mode 必须是 hi 或 usage" }, 400);
   }
-  if (next.repo_url && !isHttpUrl(next.repo_url)) {
-    return json({ error: "Repo 网址必须以 http:// 或 https:// 开头" }, 400);
-  }
-  if (next.discord_webhook_url && !isHttpUrl(next.discord_webhook_url)) {
-    return json({ error: "Discord Webhook 网址必须以 http:// 或 https:// 开头" }, 400);
-  }
+  const next: CodexConfig = { manual_mode: nextMode };
 
   await store(env).put(CODEX_CONFIG_KEY, JSON.stringify(next));
   return json({ ok: true, config: next });
@@ -416,10 +379,17 @@ export async function handleGetCodexSync(
       "SELECT * FROM codex_accounts WHERE enabled = 1 ORDER BY email ASC, id ASC",
     )
     .all();
+  const [codexCfg, discordWebhook] = await Promise.all([
+    getCodexConfig(env),
+    getMainDiscordWebhook(env),
+  ]);
   return json({
     ok: true,
     accounts: (res.results || []).map((r: any) => serializeAccountRow(r, true)),
-    config: await getCodexConfig(env),
+    config: {
+      ...codexCfg,
+      discord_webhook_url: discordWebhook,
+    },
   });
 }
 
@@ -479,6 +449,7 @@ export async function handleCodexRefresh(
   const force = parsed.data.force === true;
 
   const freshEnough = (row: any) =>
+    !!row.access_token &&
     Number(row.expires_at) - Date.now() >= REFRESH_MARGIN_MS;
 
   let row = await getAccountRow(db, id);
@@ -601,7 +572,7 @@ export async function handleCodexOauth(
   }
   const db = env.DB;
   await ensureSchemaFor(db);
-  await upsertCodexCredentials(db, [parsed.credential]);
+  await upsertCodexCredentials(db, [parsed.credential], true);
   const row = await db
     .prepare("SELECT id FROM codex_accounts WHERE account_id = ?")
     .bind(parsed.credential.account_id)
@@ -661,9 +632,9 @@ export async function handleCodexStatus(
         return json({ error: "last_run 必须是物件或 null" }, 400);
       }
     }
-    if ("disabled" in u) {
-      sets.push("disabled = ?");
-      params.push(u.disabled ? 1 : 0);
+    if ("enabled" in u) {
+      sets.push("enabled = ?");
+      params.push(u.enabled ? 1 : 0);
     }
     stmts.push(
       db

@@ -39,7 +39,6 @@ export const D1_SCHEMA = [
     "refresh_token TEXT NOT NULL, " +
     "expires_at INTEGER NOT NULL DEFAULT 0, " +
     "enabled INTEGER NOT NULL DEFAULT 1, " +
-    "disabled INTEGER NOT NULL DEFAULT 0, " +
     "refreshing_until INTEGER NOT NULL DEFAULT 0, " +
     "usage_json TEXT, " +
     "usage_error TEXT, " +

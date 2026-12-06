@@ -3512,7 +3512,6 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(a.account_id, "acct-test-1111");
   assert.equal(a.plan_type, "plus");
   assert.equal(a.enabled, true);
-  assert.equal(a.disabled, false);
   assert.ok(a.expires_at > 0);
   // 列表不得泄漏任何明文 token
   assert.equal("access_token" in a, false);
@@ -3524,13 +3523,9 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(bad.data.errors.length, 2);
 
   // 匯出：单笔回传物件，欄位對齊 CPA 格式
-  const listRes = await request(env, "/api/codex/accounts", { headers: adminHeaders() });
-  const listData = (await asJson(listRes)).data;
-  const exportRes = await request(
-    env,
-    `/api/codex/export?ids=${encodeURIComponent(listData.accounts[0].id)}`,
-    { headers: adminHeaders() },
-  );
+  const exportRes = await request(env, "/api/codex/export", {
+    headers: adminHeaders(),
+  });
   const exported = await exportRes.json();
   assert.equal(exported.type, "codex");
   assert.equal(exported.account_id, "acct-test-1111");
@@ -3562,7 +3557,7 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
   );
   assert.equal(off.data.ok, true);
 
-  // 本地代理低频事件：仅更新 disabled 与错误摘要，不动其他欄位
+  // 本地代理低频事件：失败达门槛直接将 enabled 设为 false 并写回错误摘要
   const status = await asJson(
     await request(env, "/api/codex/status", {
       method: "POST",
@@ -3571,8 +3566,7 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
         updates: [
           {
             id: b.id,
-            disabled: true,
-            usage_error: "HTTP 429: rate limited",
+            usage_error: "429 rate limited",
             usage: {
               fetchedAt: 1765000000,
               planType: "plus",
@@ -3600,28 +3594,55 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
   assert.equal(sync.accounts.length, 1);
   assert.equal(sync.accounts[0].account_id, "acct-b");
   assert.equal(sync.accounts[0].access_token, "old-access-token");
-  assert.equal(sync.accounts[0].disabled, true);
   assert.deepEqual(sync.accounts[0].usage.windows[0].name, "primary");
   assert.equal(sync.config.manual_mode, "usage");
+  assert.equal(sync.config.discord_webhook_url, "");
 
-  const accounts = (await asJson(
+  // 更新 Codex 手动巡检模式 + 主设定 Discord Webhook -> /api/codex/sync 统一读回
+  const savedSettings = await postSettings(env, [], {
+    discord_webhook_url: "https://discord.com/api/webhooks/1/abc",
+  });
+  assert.equal(savedSettings.status, 200);
+  const putCfg = await asJson(
+    await request(env, "/api/codex/config", {
+      method: "PUT",
+      headers: adminHeaders(),
+      body: JSON.stringify({ manual_mode: "hi" }),
+    }),
+  );
+  assert.equal(putCfg.status, 200);
+  assert.deepEqual(putCfg.data.config, { manual_mode: "hi" });
+  const syncAfterCfg = (await asJson(
+    await request(env, "/api/codex/sync", { headers: adminHeaders() }),
+  )).data;
+  assert.equal(syncAfterCfg.config.manual_mode, "hi");
+  assert.equal(
+    syncAfterCfg.config.discord_webhook_url,
+    "https://discord.com/api/webhooks/1/abc",
+  );
+
+  // 模拟本地代理因连续失败自动停用 b（enabled=false）
+  await request(env, "/api/codex/status", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ updates: [{ id: b.id, enabled: false }] }),
+  });
+  const rowB = (await asJson(
     await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
-  )).data.accounts;
-  const rowB = accounts.find((r) => r.id === b.id);
-  assert.equal(rowB.disabled, true);
-  assert.equal(rowB.enabled, true);
-  assert.equal(rowB.usage_error, "HTTP 429: rate limited");
+  )).data.accounts.find((r) => r.id === b.id);
+  assert.equal(rowB.enabled, false);
+  assert.equal(rowB.usage_error, "429 rate limited");
 
-  // 面板恢复代理停用
+  // 面板手动重新启用 b
   await request(env, "/api/codex/accounts/enabled", {
     method: "POST",
     headers: adminHeaders(),
-    body: JSON.stringify({ ids: [b.id], disabled: false }),
+    body: JSON.stringify({ ids: [b.id], enabled: true }),
   });
   const recovered = (await asJson(
     await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
   )).data.accounts.find((r) => r.id === b.id);
-  assert.equal(recovered.disabled, false);
+  assert.equal(recovered.enabled, true);
 
   // 批次删除
   const del = await asJson(
@@ -3810,6 +3831,38 @@ test("codex oauth upserts by account_id and keeps a stable row id", async () => 
   )).data.accounts;
   assert.equal(accounts.length, 1);
   assert.equal(accounts[0].id, rowId);
+
+  // 若曾被停用，透過 OAuth 重新登入應自動恢復啟用並清除舊錯誤
+  await request(env, "/api/codex/accounts/enabled", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ ids: [rowId], enabled: false }),
+  });
+  await request(env, "/api/codex/status", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({
+      updates: [{ id: rowId, usage_error: "401 token_revoked" }],
+    }),
+  });
+  await request(env, "/api/codex/accounts/oauth", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({
+      id_token: "",
+      access_token: "at-3",
+      refresh_token: "rt-3",
+      account_id: "acct-oauth-1",
+      email: "oauth@example.com",
+      plan_type: "plus",
+      expires_at: Date.now() + 7_200_000,
+    }),
+  });
+  const reactivated = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts[0];
+  assert.equal(reactivated.enabled, true);
+  assert.equal(reactivated.usage_error, null);
 
   const missing = await asJson(
     await request(env, "/api/codex/accounts/oauth", {

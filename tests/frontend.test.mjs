@@ -1258,3 +1258,97 @@ test("Editor JSON status labels, ResultsTab status code sorting, and LogsTab det
     "sk-secret-1234567890",
   );
 });
+
+test("CodexSourcesView and CodexResultsView render cards, quota labels, reset time, and upstream_error codes", () => {
+  const srcRoot = createMockElement("div");
+  const nowSec = Math.floor(Date.now() / 1000);
+  const accounts = [
+    {
+      id: "c1",
+      email: "ok@example.com",
+      account_id: "acct-1",
+      plan_type: "plus",
+      expires_at: Date.now() + 3_600_000,
+      enabled: true,
+      usage: {
+        fetchedAt: nowSec,
+        planType: "plus",
+        windows: [
+          {
+            name: "primary",
+            usedPercent: 25,
+            windowSeconds: 18000,
+            resetAt: nowSec + 4 * 3600,
+            resetAfterSeconds: 4 * 3600,
+          },
+          {
+            name: "secondary",
+            usedPercent: 40,
+            windowSeconds: 604800,
+            resetAt: nowSec + 4.5 * 86400,
+            resetAfterSeconds: 4.5 * 86400,
+          },
+        ],
+      },
+      usage_error: null,
+      last_run: {
+        at: new Date().toISOString(),
+        mode: "hi",
+        status: "sent",
+        reason: "",
+        upstream_error: null,
+      },
+      updated_at: Date.now(),
+    },
+    {
+      id: "c2",
+      email: "err@example.com",
+      account_id: "acct-2",
+      plan_type: "pro",
+      expires_at: Date.now() + 3_600_000,
+      enabled: false,
+      usage: null,
+      usage_error: null,
+      last_run: {
+        at: new Date().toISOString(),
+        mode: "hi",
+        status: "sent",
+        reason: "hi error",
+        upstream_error: "429 Too Many Requests",
+      },
+      updated_at: Date.now(),
+    },
+  ];
+
+  render(
+    h(components.CodexSourcesView, {
+      accounts,
+      loaded: true,
+      onReload: () => {},
+    }),
+    srcRoot,
+  );
+  const srcText = textOf(srcRoot);
+  assert.ok(srcText.includes("ok@example.com"));
+  assert.ok(srcText.includes("全部导出"));
+  assert.ok(srcText.includes("导入账号"));
+  assert.ok(srcText.includes("到期"));
+  assert.ok(!srcText.includes("acct-1"), "account_id must stay hidden on card");
+
+  const resRoot = createMockElement("div");
+  render(
+    h(components.CodexResultsView, {
+      accounts,
+      loaded: true,
+    }),
+    resRoot,
+  );
+  const resText = textOf(resRoot).replace(/\s+/g, " ");
+  assert.ok(resText.includes("主要"));
+  assert.ok(resText.includes("次要"));
+  assert.ok(resText.includes("75 %"));
+  assert.ok(resText.includes("5 天"), "4.5 days must ceil to 5 天");
+  assert.ok(resText.includes("200"));
+  assert.ok(resText.includes("429"));
+  assert.ok(resText.includes("Too Many Requests"));
+});
