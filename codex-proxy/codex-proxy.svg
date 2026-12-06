@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 圓角底框與青藍細框 -->
+  <rect x="15" y="15" width="226" height="226" rx="51" fill="url(#bg)"
+        stroke="#38bdf8" stroke-opacity="0.55" stroke-width="11"/>
+
+  <!-- 底部三節點匯聚到頂部單一節點的連線 -->
+  <g stroke="#38bdf8" stroke-opacity="0.9" stroke-width="21" stroke-linecap="round">
+    <line x1="72" y1="187" x2="128" y2="123"/>
+    <line x1="128" y1="187" x2="128" y2="67"/>
+    <line x1="184" y1="187" x2="128" y2="123"/>
+  </g>
+
+  <!-- 底部三個帳號輸入節點 -->
+  <g fill="#7dd3fc">
+    <circle cx="72" cy="187" r="17"/>
+    <circle cx="128" cy="187" r="17"/>
+    <circle cx="184" cy="187" r="17"/>
+  </g>
+
+  <!-- 頂部單一代理輸出節點（青藍外環 + 白色核心） -->
+  <circle cx="128" cy="67" r="24" fill="#38bdf8"/>
+  <circle cx="128" cy="67" r="13" fill="#f8fafc"/>
+</svg>

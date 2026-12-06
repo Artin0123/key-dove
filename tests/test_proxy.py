@@ -135,7 +135,19 @@ class TestProxyEndpoints(ProxyTestBase):
         payload = json.loads(data)
         self.assertEqual(payload["object"], "list")
         ids = [m["id"] for m in payload["data"]]
-        self.assertIn("gpt-6-luna", ids)
+        self.assertEqual(ids, ["gpt-6-luna"])
+
+    def test_models_parse_filters_visibility(self):
+        parsed = upstream.parse_models({
+            "models": [
+                {"slug": "gpt-6.2-astra", "visibility": "list", "supported_in_api": False},
+                {"slug": "hidden-usable", "visibility": "hide", "supported_in_api": True},
+                {"slug": "disabled-none", "visibility": "none", "supported_in_api": True},
+                {"slug": "gpt-5.6-luna", "visibility": "list", "supported_in_api": True},
+                {"slug": "gpt-6.2-astra", "visibility": "list", "supported_in_api": False},
+            ]
+        })
+        self.assertEqual(parsed, ["gpt-6.2-astra", "hidden-usable", "gpt-5.6-luna"])
 
     def test_host_header_check(self):
         status, _, _ = self.post(self.request_body(), host="evil.example.com")
@@ -458,11 +470,12 @@ class TestOAuthHelpers(unittest.TestCase):
         self.assertEqual(challenge, expected)
 
     def test_authorize_url_params(self):
-        url = oauth.build_authorize_url("challenge")
+        url = oauth.build_authorize_url("challenge", state="test-state-123")
         self.assertIn("code_challenge=challenge", url)
         self.assertIn("code_challenge_method=S256", url)
         self.assertIn("response_type=code", url)
-        self.assertIn("prompt=login", url)
+        self.assertIn("state=test-state-123", url)
+        self.assertIn("originator=codex_cli_rs", url)
         self.assertIn("id_token_add_organizations=true", url)
         self.assertIn("codex_cli_simplified_flow=true", url)
         self.assertIn("scope=openid+email+profile+offline_access", url)

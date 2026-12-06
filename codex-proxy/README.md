@@ -34,9 +34,9 @@
 
 ## 日常使用
 
-1. 首次使用先在本資料夾執行 `build_launcher.cmd` 產生 `codex-proxy.exe`（用 Windows 內建 .NET `csc.exe`，免安裝任何東西；`.exe` 為建置產物不入庫）。
+1. 首次使用先在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
-3. 視窗三塊：頂部狀態列（監聽位址＋目前帳號）、帳號表格（Email／主要／次要為**剩餘額度 %**／狀態）、底部按鈕列：
+3. 視窗包含帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）與底部按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）：
    - **同步雲端**：重新拉取帳號與最新額度
    - **OAuth 登入**：一鍵登入新帳號（自動換 token 並上傳 key-hub，全程免複製貼上）
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）

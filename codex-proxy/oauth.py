@@ -22,6 +22,8 @@ from urllib.request import Request, urlopen
 from constants import (
     AUTH_URL,
     CLIENT_ID,
+    CODEX_ORIGINATOR,
+    CODEX_USER_AGENT,
     INVALID_GRANT_PATTERN,
     OAUTH_SCOPE,
     OAUTH_WAIT_S,
@@ -33,27 +35,37 @@ import upstream
 CALLBACK_PORT = 1455
 CALLBACK_PATH = "/auth/callback"
 _TOKEN_TIMEOUT_S = 30
-_DONE_HTML = ("<html><body style=\"background:#0f172a;color:#e2e8f0;"
-              "font-family:sans-serif;padding:24px\"><h3>\u767b\u5165\u5b8c\u6210</h3>"
-              "<p>\u53ef\u5173\u95ed\u6b64\u9875\u9762\uff0c\u56de\u5230 codex-proxy \u7a97\u53e3\u3002"
-              "</p></body></html>").encode("utf-8")
+_DONE_HTML = (
+    "<!doctype html><html><head><meta charset=\"utf-8\"><title>codex-proxy</title></head>"
+    "<body style=\"margin:0;min-height:100vh;display:flex;align-items:center;"
+    "justify-content:center;background:#0f172a;color:#e2e8f0;"
+    "font-family:'Microsoft JhengHei UI',sans-serif;text-align:center\">"
+    "<div style=\"background:#1e293b;border:1px solid #334155;border-radius:12px;"
+    "padding:32px 44px;box-shadow:0 12px 32px rgba(0,0,0,.35)\">"
+    "<div style=\"font-size:28px;color:#38bdf8;margin-bottom:8px\">&#10003;</div>"
+    "<h2 style=\"margin:0 0 10px;font-size:22px;font-weight:600\">\u767b\u5165\u5b8c\u6210</h2>"
+    "<p style=\"margin:0;color:#94a3b8;font-size:15px\">"
+    "\u53ef\u4ee5\u95dc\u9589\u6b64\u5206\u9801\uff0c\u56de\u5230 codex-proxy \u8996\u7a97\u3002"
+    "</p></div></body></html>"
+).encode("utf-8")
 
 
 class OAuthError(Exception):
     pass
 
 
-def build_authorize_url(code_challenge: str) -> str:
+def build_authorize_url(code_challenge: str, state: str = "") -> str:
     params = {
+        "response_type": "code",
         "client_id": CLIENT_ID,
         "redirect_uri": REDIRECT_URI,
-        "response_type": "code",
         "scope": OAUTH_SCOPE,
         "code_challenge": code_challenge,
         "code_challenge_method": "S256",
-        "prompt": "login",
         "id_token_add_organizations": "true",
         "codex_cli_simplified_flow": "true",
+        "state": state or secrets.token_urlsafe(32),
+        "originator": CODEX_ORIGINATOR,
     }
     return f"{AUTH_URL}?{urllib.parse.urlencode(params)}"
 
@@ -68,8 +80,9 @@ def make_pkce() -> tuple[str, str]:
 class _CallbackServer(HTTPServer):
     """單次回呼：收到 code（或 error）後由 handle_request 迴圈結束。"""
 
-    def __init__(self):
+    def __init__(self, expected_state: str = ""):
         super().__init__(("127.0.0.1", CALLBACK_PORT), _CallbackHandler)
+        self.expected_state = expected_state
         self.code: str | None = None
         self.error: str | None = None
         self.timeout = 1
@@ -86,7 +99,10 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         code = (query.get("code") or [""])[0]
         error = (query.get("error") or [""])[0]
-        if code:
+        state = (query.get("state") or [""])[0]
+        if server.expected_state and state != server.expected_state:
+            server.error = "oauth state mismatch"
+        elif code:
             server.code = code
         elif error:
             server.error = error
@@ -105,9 +121,9 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         pass
 
 
-def wait_for_callback(timeout_s: float = OAUTH_WAIT_S) -> str:
+def wait_for_callback(timeout_s: float = OAUTH_WAIT_S, expected_state: str = "") -> str:
     """阻塞等待瀏覽器回呼；超時或被拒絕拋 OAuthError。回傳 code。"""
-    server = _CallbackServer()
+    server = _CallbackServer(expected_state=expected_state)
     try:
         deadline = time.monotonic() + timeout_s
         while server.code is None and server.error is None:
@@ -133,6 +149,7 @@ def exchange_code(code: str, code_verifier: str) -> dict:
     req = Request(TOKEN_URL, data=form, method="POST", headers={
         "Content-Type": "application/x-www-form-urlencoded",
         "Accept": "application/json",
+        "User-Agent": CODEX_USER_AGENT,
     })
     try:
         with urlopen(req, timeout=_TOKEN_TIMEOUT_S) as res:
@@ -186,10 +203,11 @@ def run_flow(hub_client) -> dict:
     供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被占用時在綁定階段即報錯。
     """
     code_verifier, code_challenge = make_pkce()
-    url = build_authorize_url(code_challenge)
+    state = secrets.token_urlsafe(32)
+    url = build_authorize_url(code_challenge, state=state)
     if not webbrowser.open(url):
         raise OAuthError("无法开启浏览器，请手动开启授权页：\n" + url)
-    code = wait_for_callback()
+    code = wait_for_callback(expected_state=state)
     tokens = exchange_code(code, code_verifier)
     fields = build_cpa_fields(tokens)
     hub_client.post_oauth(fields)

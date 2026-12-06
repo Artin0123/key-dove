@@ -1,11 +1,11 @@
-"""Tkinter 深色平面視窗（560x380）：帳號額度表格 + 4 顆操作鈕。
+"""Tkinter 深色平面視窗（660x420 起跳，依 DPI 縮放）：帳號表格 + 底部按鈕列（右下角顯示監聽位址）。
 
-嚴格禁止加戲（規劃書第 6.3 節）：只有 3 塊——頂部狀態列、帳號表格、底部按鈕列；
-沒有 Log 檢視區、設定彈窗、系統托盤、暗亮切換或額外分頁。
+嚴格禁止加戲（規劃書第 6.3 節）：沒有 Log 檢視區、設定彈窗、系統托盤、暗亮切換或額外分頁。
 跨執行緒一律透過 queue + root.after() 更新 UI。
 """
 
 import ctypes
+import os
 import queue
 import threading
 import tkinter as tk
@@ -18,13 +18,17 @@ import upstream
 
 BG = "#0f172a"
 CARD = "#1e293b"
+CARD_ALT = "#172033"
+BORDER = "#334155"
 FG = "#e2e8f0"
 MUTED = "#94a3b8"
 ACCENT = "#38bdf8"
 SELECTED = "#334155"
+FONT_FAMILY = "Microsoft JhengHei UI"
+FONT_SIZE = 11
 
-COLUMNS = ("email", "primary", "secondary", "status")
-HEADINGS = ("Email", "主要", "次要", "狀態")
+COLUMNS = ("email", "plan", "primary", "secondary", "status")
+HEADINGS = ("Email", "等級", "主要", "次要", "狀態")
 
 
 def apply_windows_dpi() -> None:
@@ -47,6 +51,16 @@ def apply_dark_titlebar(root: tk.Tk) -> None:
             int(root.frame()), 20, ctypes.byref(value), ctypes.sizeof(value))
     except Exception:
         pass
+
+
+def apply_window_icon(root: tk.Tk) -> None:
+    """設定視窗與工作列圖示（同資料夾的 codex-proxy.ico）。"""
+    ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-proxy.ico")
+    if os.path.isfile(ico):
+        try:
+            root.iconbitmap(default=ico)
+        except Exception:
+            pass
 
 
 def _dpi_scale() -> float:
@@ -82,65 +96,76 @@ class App:
 
         root.title("codex-proxy")
         root.configure(bg=BG)
+        apply_window_icon(root)
         apply_dark_titlebar(root)
         scale = _scale_tk(root)
+        self._scale = scale
+        pad_x = round(14 * scale)
 
-        # ── 第 1 塊：狀態列 ─────────────────────────────────────────────
-        self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}  |  目前帳號：同步中…")
-        top = tk.Frame(root, bg=BG)
-        top.pack(fill="x", padx=14, pady=(12, 6))
-        tk.Label(top, textvariable=self.status_var, bg=BG, fg=FG,
-                 font=("Microsoft JhengHei UI", 10), anchor="w").pack(fill="x")
-
-        # ── 第 2 塊：帳號表格 ───────────────────────────────────────────
+        # ── 第 1 塊：帳號表格 ───────────────────────────────────────────
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("Treeview", background=CARD, fieldbackground=CARD,
-                        foreground=FG, rowheight=round(28 * scale), borderwidth=0,
-                        font=("Microsoft JhengHei UI", 10))
+                        foreground=FG, rowheight=round(30 * scale), borderwidth=0,
+                        font=(FONT_FAMILY, FONT_SIZE))
+        style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         style.configure("Treeview.Heading", background="#0b1220", foreground=MUTED,
-                        borderwidth=0, font=("Microsoft JhengHei UI", 10, "bold"))
+                        borderwidth=0, relief="flat",
+                        font=(FONT_FAMILY, FONT_SIZE, "bold"))
         style.map("Treeview", background=[("selected", SELECTED)],
                   foreground=[("selected", FG)])
         style.map("Treeview.Heading", background=[("active", "#0b1220")])
 
-        mid = tk.Frame(root, bg=BG)
-        mid.pack(fill="both", expand=True, padx=14, pady=4)
+        mid = tk.Frame(root, bg=BORDER, padx=1, pady=1)
+        mid.pack(fill="both", expand=True, padx=pad_x, pady=(round(12 * scale), round(6 * scale)))
         self.tree = ttk.Treeview(mid, columns=COLUMNS, show="headings", selectmode="browse")
+        self.tree.tag_configure("odd", background=CARD_ALT)
+        self.tree.tag_configure("even", background=CARD)
+        self.tree.bind("<Double-1>", lambda _e: self.on_set_active())
         self.tree.heading("email", text=HEADINGS[0])
-        self.tree.heading("primary", text=HEADINGS[1])
-        self.tree.heading("secondary", text=HEADINGS[2])
-        self.tree.heading("status", text=HEADINGS[3])
-        self.tree.column("email", width=round(300 * scale), anchor="w")
-        self.tree.column("primary", width=round(80 * scale), anchor="center")
-        self.tree.column("secondary", width=round(80 * scale), anchor="center")
-        self.tree.column("status", width=round(100 * scale), anchor="center")
+        self.tree.heading("plan", text=HEADINGS[1])
+        self.tree.heading("primary", text=HEADINGS[2])
+        self.tree.heading("secondary", text=HEADINGS[3])
+        self.tree.heading("status", text=HEADINGS[4])
+        self.tree.column("email", width=round(270 * scale), anchor="w")
+        self.tree.column("plan", width=round(70 * scale), anchor="center")
+        self.tree.column("primary", width=round(75 * scale), anchor="center")
+        self.tree.column("secondary", width=round(75 * scale), anchor="center")
+        self.tree.column("status", width=round(95 * scale), anchor="center")
         self.tree.pack(fill="both", expand=True)
 
-        # ── 第 3 塊：按鈕列 ─────────────────────────────────────────────
+        # ── 第 2 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
+        self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}")
         btns = tk.Frame(root, bg=BG)
-        btns.pack(fill="x", padx=14, pady=(4, 12))
+        btns.pack(fill="x", padx=pad_x, pady=(round(4 * scale), round(12 * scale)))
         self.btn_sync = self._button(btns, "同步雲端", self.on_sync)
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
         self.btn_open = self._button(btns, "開啟 key-hub", self.on_open_hub)
+        tk.Label(btns, textvariable=self.status_var, bg=BG, fg=MUTED,
+                 font=(FONT_FAMILY, FONT_SIZE), anchor="e").pack(
+            side="right", padx=(round(8 * scale), 0))
 
         root.update_idletasks()
         win_w = max(round(660 * scale), root.winfo_reqwidth())
         win_h = max(round(420 * scale), root.winfo_reqheight())
+        pos_x = max(0, (root.winfo_screenwidth() - win_w) // 2)
+        pos_y = max(0, (root.winfo_screenheight() - win_h) // 2)
         self.default_size = (win_w, win_h)
-        root.geometry(f"{win_w}x{win_h}")
+        root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
         root.minsize(win_w, win_h)
 
         root.after(100, self._poll_queue)
         root.after(200, self.on_sync)
 
     def _button(self, parent, text, command):
+        s = self._scale
         btn = tk.Button(parent, text=text, command=command, bg=CARD, fg=FG,
                         activebackground=SELECTED, activeforeground=FG,
-                        bd=0, padx=14, pady=6, cursor="hand2",
-                        font=("Microsoft JhengHei UI", 10))
-        btn.pack(side="left", padx=(0, 8))
+                        bd=0, highlightthickness=0,
+                        padx=round(14 * s), pady=round(6 * s), cursor="hand2",
+                        font=(FONT_FAMILY, FONT_SIZE))
+        btn.pack(side="left", padx=(0, round(8 * s)))
         return btn
 
     # ── 跨執行緒 UI 更新 ─────────────────────────────────────────────────
@@ -183,23 +208,19 @@ class App:
         if message is not None:
             self.status_var.set(message)
             return
-        with self.manager.lock:
-            active = self.manager.accounts.get(self.manager.active_id)
-        if active is not None:
-            plan = f"（{active.plan_type}）" if active.plan_type else ""
-            current = f"{active.email or active.account_id or active.id}{plan}"
-        else:
-            current = "—"
-        suffix = "" if self.proxy_ok is not False else "（連接埠被占用，代理未啟動）"
-        self.status_var.set(f"127.0.0.1:{self.port}  |  目前帳號：{current}{suffix}")
+        suffix = "" if self.proxy_ok is not False else "（連接埠被占用）"
+        self.status_var.set(f"127.0.0.1:{self.port}{suffix}")
 
     def _refresh_table(self) -> None:
         selected = self.tree.focus()
         self.tree.delete(*self.tree.get_children())
-        for row in self.manager.snapshot():
-            email = ("▶ " if row["active"] else "  ") + row["email"]
-            self.tree.insert("", "end", iid=row["id"],
-                             values=(email, row["primary"], row["secondary"], row["status"]))
+        for idx, row in enumerate(self.manager.snapshot()):
+            self.tree.insert(
+                "", "end", iid=row["id"],
+                tags=("odd" if idx % 2 else "even",),
+                values=(row["email"], row["plan_type"] or "—",
+                        row["primary"], row["secondary"], row["status"]),
+            )
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
             self.tree.focus(selected)

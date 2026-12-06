@@ -8,6 +8,7 @@ OAUTH_SCOPE = "openid email profile offline_access"
 REFRESH_SCOPE = "openid profile email"
 
 USAGE_URL = "https://chatgpt.com/backend-api/wham/usage"
+MODELS_URL = f"https://chatgpt.com/backend-api/codex/models?client_version=0.155.1"
 RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
 RESPONSES_HOST = "chatgpt.com"
 RESPONSES_PATH = "/backend-api/codex/responses"

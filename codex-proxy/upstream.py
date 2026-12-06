@@ -16,6 +16,7 @@ from constants import (
     CODEX_ORIGINATOR,
     CODEX_USER_AGENT,
     CODEX_VERSION,
+    MODELS_URL,
     RESPONSES_HOST,
     RESPONSES_PATH,
     USAGE_TIMEOUT_S,
@@ -155,6 +156,57 @@ def fetch_usage(access_token: str, account_id: str) -> dict:
         return parse_usage(json.loads(body))
     except ValueError as err:
         raise RuntimeError("usage response is not JSON") from err
+
+
+def parse_models(payload) -> list[str]:
+    """解析 chatgpt.com/backend-api/codex/models 回應，保留可用模型的 slug（含 list 與 hide）。"""
+    if not isinstance(payload, dict) or not isinstance(payload.get("models"), list):
+        raise RuntimeError("invalid models payload")
+    seen, out = set(), []
+    for item in payload["models"]:
+        if not isinstance(item, dict):
+            continue
+        if item.get("visibility") == "none":
+            continue
+        slug = item.get("slug")
+        if isinstance(slug, str) and slug and slug not in seen:
+            seen.add(slug)
+            out.append(slug)
+    return out
+
+
+def fetch_models(access_token: str, account_id: str, timeout_s: float = 5.0) -> list[str]:
+    """向 chatgpt.com/backend-api/codex/models 取得即時可用模型清單。"""
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Accept": "application/json",
+        "User-Agent": CODEX_USER_AGENT,
+        "Originator": CODEX_ORIGINATOR,
+    }
+    if account_id:
+        headers["ChatGPT-Account-Id"] = account_id
+    req = Request(MODELS_URL, headers=headers)
+    try:
+        with urlopen(req, timeout=timeout_s) as res:
+            body = res.read().decode("utf-8", "replace")
+            status = res.status
+    except HTTPError as err:
+        try:
+            body = err.read().decode("utf-8", "replace")
+        finally:
+            err.close()
+        raise RuntimeError(describe_failure(err.code, body)) from err
+    except (URLError, OSError) as err:
+        raise RuntimeError(f"{err}") from err
+    if status != 200:
+        raise RuntimeError(describe_failure(status, body))
+    try:
+        models = parse_models(json.loads(body))
+    except ValueError as err:
+        raise RuntimeError("models response is not JSON") from err
+    if not models:
+        raise RuntimeError("models list is empty")
+    return models
 
 
 # ── 轉發請求組裝（RESPONSES_URL 必帶標頭與 body 預設值）────────────────────

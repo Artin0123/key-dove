@@ -53,26 +53,23 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertGreaterEqual(min_h, self.root.winfo_reqheight())
             self.assertEqual(app.default_size, (min_w, min_h))
 
-            # 表格刷新：2 列，active 帳號帶 ▶、顯示剩餘 %
+            # 表格刷新：2 列，無多餘前綴符號、顯示剩餘 % 與狀態文字
             app.put("refresh")
             app._poll_queue()
             children = app.tree.get_children()
             self.assertEqual(len(children), 2)
             values_a = app.tree.item("acc-a", "values")
-            self.assertTrue(str(values_a[0]).startswith("▶ a@example.com"))
-            self.assertEqual(values_a[1], "88%")   # 100 - 12
-            self.assertEqual(values_a[2], "70%")   # 100 - 30
-            self.assertEqual(values_a[3], "使用中")
-            self.assertEqual(app.tree.item("acc-b", "values")[3], "待命")
+            self.assertEqual(values_a[0], "a@example.com")
+            self.assertEqual(values_a[1], "plus")
+            self.assertEqual(values_a[2], "88%")   # 100 - 12
+            self.assertEqual(values_a[3], "70%")   # 100 - 30
+            self.assertEqual(values_a[4], "使用中")
+            self.assertEqual(app.tree.item("acc-b", "values")[4], "待命")
 
-            # 代理狀態就位 → 狀態列文字（無圓點、且含 | 分隔符）
+            # 代理狀態就位 → 右下角只顯示監聽位址
             app.put("proxy_status", (True, None))
             app._poll_queue()
-            status_text = app.status_var.get()
-            self.assertIn("127.0.0.1:8787  |  目前帳號：", status_text)
-            self.assertIn("a@example.com", status_text)
-            self.assertNotIn("●", status_text)
-            self.assertNotIn("○", status_text)
+            self.assertEqual(app.status_var.get(), "127.0.0.1:8787")
 
             # 手動切換：選 acc-b → 設為目前帳號、寫回 config
             app.tree.focus("acc-b")
@@ -81,7 +78,8 @@ class TestGuiSmoke(unittest.TestCase):
             persist.assert_called_once_with("acc-b")
             app.put("refresh")
             app._poll_queue()
-            self.assertTrue(str(app.tree.item("acc-b", "values")[0]).startswith("▶"))
+            self.assertEqual(app.tree.item("acc-b", "values")[0], "b@example.com")
+            self.assertEqual(app.tree.item("acc-b", "values")[4], "使用中")
 
             # 已停用帳號不可手動設為目前
             with manager.lock:
@@ -101,7 +99,7 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertGreaterEqual(min_w, self.root.winfo_reqwidth())
             self.assertGreaterEqual(min_h, self.root.winfo_reqheight())
             self.assertEqual(app.default_size, (min_w, min_h))
-            app.put("proxy_status", (False, "127.0.0.1:8787（連接埠被占用，代理未啟動）  |  目前帳號：—"))
+            app.put("proxy_status", (False, "127.0.0.1:8787（連接埠被占用）"))
             app._poll_queue()
             self.assertIn("被占用", app.status_var.get())
 

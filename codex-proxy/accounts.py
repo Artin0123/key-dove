@@ -34,6 +34,8 @@ class Account:
         self.last_used_at = int(row.get("last_used_at") or 0)
         self.usage = row.get("usage") if isinstance(row.get("usage"), dict) else None
         self.local_usage: dict | None = None
+        if not self.plan_type and self.usage and isinstance(self.usage.get("planType"), str):
+            self.plan_type = self.usage["planType"]
 
     @property
     def label(self) -> str:
@@ -202,6 +204,8 @@ class AccountManager:
             acct = self.accounts.get(account_id)
             if acct is not None:
                 acct.local_usage = usage
+                if isinstance(usage, dict) and isinstance(usage.get("planType"), str) and usage["planType"]:
+                    acct.plan_type = usage["planType"]
 
     def snapshot(self) -> list:
         """回傳表格顯示用快照（含狀態字串），供 GUI 跨執行緒安全讀取。"""

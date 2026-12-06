@@ -16,7 +16,7 @@ import threading
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from constants import HUB_TIMEOUT_S, INVALID_GRANT_PATTERN
+from constants import CODEX_USER_AGENT, HUB_TIMEOUT_S, INVALID_GRANT_PATTERN
 
 
 class HubError(Exception):
@@ -50,6 +50,7 @@ class HubClient:
                 "Authorization": f"Bearer {self.password}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
+                "User-Agent": CODEX_USER_AGENT,
             },
         )
         try:

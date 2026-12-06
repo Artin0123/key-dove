@@ -161,7 +161,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - **`fail_count` 生命週期**：本機記憶體累計，成功一次即歸零；`D1` 寫回僅發生在禁用事件（`proxy_disabled / fail_count / last_used_at / usage_error`），成功不寫回（「平常正常轉發不寫 D1」）。
 - **非串流失敗事件**：`response.failed / incomplete / cancelled` 照實回傳整顆 `response` 物件（HTTP 200，`status` 欄位表達失敗）；`error` 事件回 `502`。串流模式一律透傳原始 SSE。
 - **表格顯示**：「主要／次要」顯示剩餘額度 %（`100 - usedPercent`），優先採本機直連 `wham/usage` 的即時值，無資料時退回雲端快照，再無則顯示 `—`；無額度資料的帳號在自動挑選時視同 100% 剩餘。
-- **`/v1/models`**：靜態清單回傳 `test_model`＋`gpt-6-luna`／`gpt-5-codex`／`gpt-5`，僅供客戶端連線驗證。
+- **`/v1/models`**：優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單（依帳號快取 5 分鐘，保留 `list` 與 `hide` 可用模型），離線或未登入時僅回傳 `test_model` 供客戶端連線驗證。
 - **早期拒絕回應**（`403` Host 檢查／`404`／`400`）一律 `Connection: close`，避免未消化的請求 body 被 keep-alive 誤解析。
 - **模組分工**：`codex-proxy/` 內為 `constants.py` → `config.py` → `hub.py`（面板 API 客戶端＋背景上報器）→ `accounts.py`（Sticky 狀態機）→ `upstream.py`（直連／SSE）→ `proxy.py` → `oauth.py` → `gui.py`＋`main.py`；測試併入 `api-test/tests/`，以 `mock_hub.py`＋`mock_upstream.py` 端對端驗證（永不使用真實帳號）。
 
@@ -207,7 +207,7 @@ DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna"
 KEEPALIVE_PROMPT = "only reply 1."
 ```
 
-- **OAuth 授權網址額外固定參數**：`response_type=code`、`code_challenge_method=S256`、`prompt=login`、`id_token_add_organizations=true`、`codex_cli_simplified_flow=true`。
+- **OAuth 授權網址額外固定參數**：`response_type=code`、`code_challenge_method=S256`、`id_token_add_organizations=true`、`codex_cli_simplified_flow=true`、`state`（隨機 CSRF token 並於 callback 驗證）、`originator=codex_cli_rs`。
 - **Token 交換與刷新**：均以 `application/x-www-form-urlencoded` POST 至 `TOKEN_URL`；refresh 失敗若回 `400`/`401` 且內文符合 `/refresh_token_reused|invalid_grant|refresh_token_expired|refresh_token_invalidated/i`，視為憑證失效（`refresh_invalid`）。
 - **轉發至 `RESPONSES_URL` 必帶標頭**：`Authorization: Bearer <access_token>`、`ChatGPT-Account-Id: <account_id>`、`Content-Type: application/json`、`Accept: text/event-stream`、`User-Agent: codex_cli_rs/0.155.1`、`Originator: codex_cli_rs`、`Version: 0.155.1`、`session-id: <uuid>`；請求 body 缺少時補預設 `store: false`、`instructions: ""`。
 
@@ -264,19 +264,17 @@ KEEPALIVE_PROMPT = "only reply 1."
 
 #### 本地 Tkinter 視窗（`api-test/codex-proxy/` 子資料夾；測試併入 `api-test/tests/`）
 - 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-hub` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
-- 視窗僅包含以下 3 塊（**禁止新增 Log 檢視區、設定編輯彈窗、系統托盤、暗亮切換或額外分頁**）：
+- 視窗僅包含以下 2 塊（**禁止新增 Log 檢視區、設定編輯彈窗、系統托盤、暗亮切換或額外分頁**）：
   ```text
-  +----------------------------------------------------------+
-  | ● 127.0.0.1:8787   目前帳號：user@example.com (plus)     |
-  +----------------------------------------------------------+
-  | Email              | 主要    | 次要    | 狀態            |
-  | ------------------ | ------- | ------- | --------------- |
-  | ▶ a@example.com    |  88%    |  65%    | 使用中          |
-  |   b@example.com    | 100%    | 100%    | 待命            |
-  |   c@example.com    |   0%    |  10%    | 已停用          |
-  +----------------------------------------------------------+
-  | [同步雲端]  [OAuth 登入]  [設為目前帳號]  [開啟 key-hub] |
-  +----------------------------------------------------------+
+  +-------------------------------------------------------------------+
+  | Email              | 等級   | 主要    | 次要    | 狀態            |
+  | ------------------ | ------ | ------- | ------- | --------------- |
+  | a@example.com      | plus   |  88%    |  65%    | 使用中          |
+  | b@example.com      | free   | 100%    | 100%    | 待命            |
+  | c@example.com      | plus   |   0%    |  10%    | 已停用          |
+  +-------------------------------------------------------------------+
+  | [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 key-hub] 127.0.0.1:8787 |
+  +-------------------------------------------------------------------+
   ```
 
 ### 6.4 嚴格禁止事項（Do NOT）

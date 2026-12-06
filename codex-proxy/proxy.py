@@ -16,6 +16,7 @@ Sticky 帳號語意（與 API Key 輪詢不同）：
 """
 
 import json
+import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,15 +37,40 @@ def truncate_log_body(text: str | None) -> str | None:
 
 
 class ProxyContext:
+    _MODELS_TTL_S = 300.0
+
     def __init__(self, manager, reporter, port: int, models: list | None = None):
         self.manager = manager
         self.reporter = reporter
         self.port = port
         self.models = list(models or [DEFAULT_KEEPALIVE_MODEL])
+        self._models_lock = threading.Lock()
+        self._cached_models: list[str] = []
+        self._models_fetched_at = 0.0
+        self._models_account_id = ""
 
     def model_list(self) -> list:
+        acct = self.manager.begin_request(set())
+        acct_id = acct.id if acct is not None else ""
+        now = time.monotonic()
+        with self._models_lock:
+            if (self._cached_models and self._models_account_id == acct_id
+                    and now - self._models_fetched_at < self._MODELS_TTL_S):
+                discovered = list(self._cached_models)
+            else:
+                discovered = []
+        if not discovered and acct is not None and acct.access_token:
+            try:
+                discovered = upstream.fetch_models(acct.access_token, acct.account_id)
+            except Exception:
+                discovered = []
+            if discovered:
+                with self._models_lock:
+                    self._cached_models = list(discovered)
+                    self._models_fetched_at = time.monotonic()
+                    self._models_account_id = acct_id
         seen, out = set(), []
-        for m in list(self.models) + [DEFAULT_KEEPALIVE_MODEL, "gpt-5-codex", "gpt-5"]:
+        for m in discovered + list(self.models):
             if m and m not in seen:
                 seen.add(m)
                 out.append(m)

@@ -52,7 +52,7 @@ def main() -> None:
         try:
             server = proxy.make_server(ctx)
         except OSError as err:
-            app.put("proxy_status", (False, f"127.0.0.1:{cfg['port']}（連接埠被占用，代理未啟動：{err}）  |  目前帳號：—"))
+            app.put("proxy_status", (False, f"127.0.0.1:{cfg['port']}（連接埠被占用）"))
             return
         app.put("proxy_status", (True, None))
         server.serve_forever()
