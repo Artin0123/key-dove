@@ -21,7 +21,7 @@ export function App() {
       try {
         const url = new URL(window.location.href);
         if (url.searchParams.has("mock")) return true;
-      } catch {}
+      } catch { }
     }
     if (typeof localStorage !== "undefined") {
       return localStorage.getItem("atk_signed_in") === "1";
@@ -71,7 +71,7 @@ export function App() {
       document.documentElement.setAttribute("data-theme", next);
       try {
         localStorage.setItem("atk_theme", next);
-      } catch {}
+      } catch { }
     }
   };
 
@@ -90,7 +90,7 @@ export function App() {
         setAuthPassword("");
         try {
           localStorage.setItem("atk_signed_in", "1");
-        } catch {}
+        } catch { }
         if (typeof document !== "undefined") {
           document.documentElement.classList.add("has-token");
         }
@@ -107,11 +107,11 @@ export function App() {
   const handleLogout = async () => {
     try {
       await api.logout();
-    } catch {}
+    } catch { }
     setIsSignedIn(false);
     try {
       localStorage.removeItem("atk_signed_in");
-    } catch {}
+    } catch { }
     if (typeof document !== "undefined") {
       document.documentElement.classList.remove("has-token");
     }
@@ -129,7 +129,7 @@ export function App() {
         setIsSignedIn(false);
         try {
           localStorage.removeItem("atk_signed_in");
-        } catch {}
+        } catch { }
       }
     } catch (e) {
       console.error("load settings error", e);
@@ -331,7 +331,7 @@ export function App() {
       <div id="auth-overlay" class="auth-overlay active">
         <section class="auth-card">
           <div>
-            <h1>Key Hub</h1>
+            <h1>KEY HUB</h1>
             <p class="muted">输入管理密码以继续。</p>
           </div>
           <div class="auth-row">
@@ -372,7 +372,7 @@ export function App() {
 
       <header class="topbar">
         <div class="topbar-left">
-          <h1>Key Hub</h1>
+          <h1>KEY HUB</h1>
         </div>
         <button
           id="mobile-menu-btn"
