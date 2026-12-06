@@ -21,6 +21,21 @@ import {
 import { handleGetProxyLogs } from "./proxy-logs";
 import { handleProxy } from "./proxy";
 import { proxyTestHooks } from "./proxy-state";
+import {
+  handleGetCodexAccounts,
+  handleCodexSetEnabled,
+  handleCodexDeleteAccounts,
+  handleCodexImport,
+  handleCodexExport,
+  handleGetCodexConfig,
+  handlePutCodexConfig,
+  handleGetCodexSync,
+  handleCodexRefresh,
+  handleCodexOauth,
+  handleCodexStatus,
+  handleCodexLogs,
+  codexTestHooks,
+} from "./codex-handlers";
 
 const CSP = [
   "default-src 'self'",
@@ -126,6 +141,36 @@ app.get("/api/proxy/logs", (c) =>
   handleGetProxyLogs(c.req.raw, c.env, new URL(c.req.url), c.executionCtx),
 );
 
+// Codex account endpoints (D1-only)
+app.get("/api/codex/accounts", (c) =>
+  handleGetCodexAccounts(c.req.raw, c.env),
+);
+app.post("/api/codex/accounts/enabled", (c) =>
+  handleCodexSetEnabled(c.req.raw, c.env),
+);
+app.post("/api/codex/accounts/delete", (c) =>
+  handleCodexDeleteAccounts(c.req.raw, c.env),
+);
+app.post("/api/codex/accounts/oauth", (c) =>
+  handleCodexOauth(c.req.raw, c.env),
+);
+app.post("/api/codex/accounts/:id/refresh", (c) =>
+  handleCodexRefresh(c.req.raw, c.env, c.req.param("id")),
+);
+app.post("/api/codex/import", (c) => handleCodexImport(c.req.raw, c.env));
+app.get("/api/codex/export", (c) =>
+  handleCodexExport(c.req.raw, c.env, new URL(c.req.url)),
+);
+app.get("/api/codex/config", (c) =>
+  handleGetCodexConfig(c.req.raw, c.env),
+);
+app.put("/api/codex/config", (c) =>
+  handlePutCodexConfig(c.req.raw, c.env),
+);
+app.get("/api/codex/sync", (c) => handleGetCodexSync(c.req.raw, c.env));
+app.post("/api/codex/status", (c) => handleCodexStatus(c.req.raw, c.env));
+app.post("/api/codex/logs", (c) => handleCodexLogs(c.req.raw, c.env));
+
 // Proxy forwarding
 app.all("/proxy/*", async (c) => {
   try {
@@ -165,5 +210,5 @@ export default {
   fetch(request: Request, env: any, ctx: any) {
     return app.fetch(request, env, ctx);
   },
-  __test: proxyTestHooks(),
+  __test: { ...proxyTestHooks(), ...codexTestHooks() },
 };

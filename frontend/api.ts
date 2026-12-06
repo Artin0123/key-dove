@@ -1,4 +1,4 @@
-import type { AppSettings, ProxyLogRecord, DeadKeyRecord } from "../shared/types";
+import type { AppSettings, ProxyLogRecord, DeadKeyRecord, CodexAccount, CodexConfig } from "../shared/types";
 
 export interface ApiResponse<T = any> {
   ok?: boolean;
@@ -88,6 +88,118 @@ export async function apiRequest<T = any>(
       }
       if (path.startsWith("/api/dead-keys")) {
         return { ok: true, dead_keys: mock.dead_keys || [] } as any;
+      }
+      if (path.startsWith("/api/codex/")) {
+        if (!Array.isArray(mock.codex_accounts)) {
+          mock.codex_accounts = (mock as any).codex_accounts || [];
+        }
+        if (!mock.codex_config) {
+          mock.codex_config = (mock as any).codex_config || {
+            repo_url: "",
+            manual_mode: "usage",
+            discord_webhook_url: "",
+          };
+        }
+        let body: any = {};
+        if (options.body) {
+          try {
+            body = JSON.parse(options.body as string);
+          } catch {}
+        }
+        const accounts: any[] = mock.codex_accounts;
+        const findMany = (ids: string[]) => accounts.filter((a) => ids.includes(a.id));
+        if (path.startsWith("/api/codex/accounts/enabled")) {
+          for (const a of findMany(body.ids || [])) {
+            if (typeof body.enabled === "boolean") a.enabled = body.enabled;
+            if (typeof body.disabled === "boolean") a.disabled = body.disabled;
+          }
+          return { ok: true } as any;
+        }
+        if (path.startsWith("/api/codex/accounts/delete")) {
+          mock.codex_accounts = accounts.filter((a) => !(body.ids || []).includes(a.id));
+          return { ok: true } as any;
+        }
+        if (path.startsWith("/api/codex/accounts/oauth")) {
+          const id = `mock-codex-${accounts.length + 1}`;
+          accounts.push({ id, ...body, enabled: true, disabled: false, usage: null, usage_error: null, last_run: null, updated_at: Date.now() });
+          return { ok: true, id } as any;
+        }
+        if (path.startsWith("/api/codex/accounts")) {
+          return { ok: true, accounts } as any;
+        }
+        if (path.startsWith("/api/codex/import")) {
+          const items = Array.isArray(body.accounts) ? body.accounts : [body];
+          const errors: any[] = [];
+          for (const item of items) {
+            if (!item || typeof item !== "object" || !item.refresh_token) {
+              errors.push({ index: items.indexOf(item), error: "缺少 refresh_token" });
+              continue;
+            }
+            accounts.push({
+              id: `mock-codex-${accounts.length + 1}`,
+              email: item.email || "",
+              account_id: item.account_id || "",
+              plan_type: item.plan_type || "",
+              expires_at: item.expires_at || 0,
+              enabled: true,
+              disabled: false,
+              usage: null,
+              usage_error: null,
+              last_run: null,
+              updated_at: Date.now(),
+            });
+          }
+          return { ok: true, imported: items.length - errors.length, errors } as any;
+        }
+        if (path.startsWith("/api/codex/export")) {
+          const url = new URL(path, "http://localhost");
+          const ids = (url.searchParams.get("ids") || "").split(",").filter(Boolean);
+          const picked = ids.length ? findMany(ids) : accounts;
+          const cpa = picked.map((a) => ({
+            id_token: "",
+            access_token: "mock-access-token",
+            refresh_token: "mock-refresh-token",
+            account_id: a.account_id,
+            last_refresh: "",
+            email: a.email,
+            type: "codex",
+            expired: "",
+            ...(a.plan_type ? { plan_type: a.plan_type } : {}),
+          }));
+          return (cpa.length === 1 ? cpa[0] : cpa) as any;
+        }
+        if (path.startsWith("/api/codex/config")) {
+          if (options.method === "PUT") {
+            mock.codex_config = { ...mock.codex_config, ...body };
+          }
+          return { ok: true, config: mock.codex_config } as any;
+        }
+        if (path.startsWith("/api/codex/sync")) {
+          return {
+            ok: true,
+            accounts: accounts
+              .filter((a) => a.enabled)
+              .map((a) => ({
+                ...a,
+                id_token: "",
+                access_token: "mock-access-token",
+                refresh_token: "mock-refresh-token",
+              })),
+            config: mock.codex_config,
+          } as any;
+        }
+        if (path.startsWith("/api/codex/status")) {
+          for (const u of body.updates || []) {
+            const a = accounts.find((x) => x.id === u.id);
+            if (!a) continue;
+            if ("usage" in u) a.usage = u.usage;
+            if ("usage_error" in u) a.usage_error = u.usage_error;
+            if ("last_run" in u) a.last_run = u.last_run;
+            if ("disabled" in u) a.disabled = u.disabled;
+          }
+          return { ok: true } as any;
+        }
+        return { ok: true } as any;
       }
       if (!mock._proxyProviders) {
         mock._proxyProviders = (mock.settings?.providers || []).map((p: any, idx: number) => ({
@@ -411,5 +523,37 @@ export const api = {
   logout: () =>
     apiRequest("/api/logout", {
       method: "POST",
+    }),
+  // ── Codex 帳號（D1 限定）──
+  getCodexAccounts: () =>
+    apiRequest<{ ok: boolean; accounts: CodexAccount[] }>("/api/codex/accounts"),
+  codexSetEnabled: (ids: string[], patch: { enabled?: boolean; disabled?: boolean }) =>
+    apiRequest("/api/codex/accounts/enabled", {
+      method: "POST",
+      body: JSON.stringify({ ids, ...patch }),
+    }),
+  codexDeleteAccounts: (ids: string[]) =>
+    apiRequest("/api/codex/accounts/delete", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
+    }),
+  codexImport: (items: any[]) =>
+    apiRequest<{ ok: boolean; imported: number; errors: Array<{ index: number; error: string }> }>(
+      "/api/codex/import",
+      {
+        method: "POST",
+        body: JSON.stringify({ accounts: items }),
+      },
+    ),
+  codexExport: (ids: string[]) => {
+    const query = ids.length ? `?ids=${ids.map(encodeURIComponent).join(",")}` : "";
+    return apiRequest(`/api/codex/export${query}`);
+  },
+  getCodexConfig: () =>
+    apiRequest<{ ok: boolean; config: CodexConfig }>("/api/codex/config"),
+  saveCodexConfig: (config: CodexConfig) =>
+    apiRequest<{ ok: boolean; config: CodexConfig }>("/api/codex/config", {
+      method: "PUT",
+      body: JSON.stringify(config),
     }),
 };

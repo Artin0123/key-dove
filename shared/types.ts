@@ -95,6 +95,53 @@ export interface ProxyProviderState {
   keys: ProxyKeyItem[];
 }
 
+// ── Codex 帳號整合（docs/codex-integration-plan-1205.md 第 6.2 節契約）──
+
+export interface CodexUsageWindow {
+  /** 來源欄位，例如 `primary`、`secondary`、`<limit_name>.primary` */
+  name: string;
+  usedPercent: number;
+  windowSeconds: number | null;
+  /** unix 秒 */
+  resetAt: number | null;
+  resetAfterSeconds: number | null;
+}
+
+export interface CodexUsageSnapshot {
+  /** unix 秒 */
+  fetchedAt: number;
+  planType: string | null;
+  windows: CodexUsageWindow[];
+}
+
+export interface CodexRunRecord {
+  at: string;
+  mode: "hi" | "usage";
+  status: "sent" | "skipped" | "failed" | "refreshed";
+  reason: string | null;
+  upstream_error?: string | null;
+}
+
+export interface CodexAccount {
+  id: string;
+  email: string;
+  account_id: string;
+  plan_type: string;
+  expires_at: number;
+  enabled: boolean;
+  disabled: boolean;
+  usage: CodexUsageSnapshot | null;
+  usage_error: string | null;
+  last_run: CodexRunRecord | null;
+  updated_at: number;
+}
+
+export interface CodexConfig {
+  repo_url: string;
+  manual_mode: "hi" | "usage";
+  discord_webhook_url: string;
+}
+
 export interface ProxyLogRecord {
   id: number;
   ts: number;

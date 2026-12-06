@@ -6,6 +6,7 @@ import { ResultsTab } from "./components/ResultsTab";
 import { DeadKeysTab } from "./components/DeadKeysTab";
 import { ProxyTab } from "./components/ProxyTab";
 import { LogsTab } from "./components/LogsTab";
+import { CodexTab } from "./components/CodexTab";
 import { SettingsDialog } from "./components/SettingsDialog";
 import { EditorDialog } from "./components/EditorDialog";
 import { ScrollToTop } from "./components/ScrollToTop";
@@ -13,7 +14,7 @@ import { providerFingerprint, extractHost } from "../shared/utils";
 import { showProxyToast, dismissProxyToast } from "./toast";
 import type { AppSettings, ProviderConfig, DeadKeyRecord, ProxyLogRecord } from "../shared/types";
 
-export type TabKey = "config" | "results" | "deadkeys" | "proxy" | "logs";
+export type TabKey = "config" | "results" | "deadkeys" | "proxy" | "logs" | "codex";
 
 export function App() {
   const [isSignedIn, setIsSignedIn] = useState<boolean>(() => {
@@ -459,6 +460,16 @@ export function App() {
                 请求记录
               </button>
             )}
+            {!isKvMode && (
+              <button
+                type="button"
+                class={`tab-btn ${activeTab === "codex" ? "active" : ""}`}
+                data-tab="codex"
+                onClick={() => handleTabChange("codex")}
+              >
+                Codex 帐号
+              </button>
+            )}
           </nav>
           <div class="topbar-actions">
             <button
@@ -578,6 +589,8 @@ export function App() {
               }
             />
           )}
+
+          {!isKvMode && activeTab === "codex" && <CodexTab onToast={showToast} />}
         </main>
       </div>
 

@@ -1,0 +1,37 @@
+name: Codex Check
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 0 * * *" # Daily UTC 00:00：查额度＋送 hi（已开始倒数的窗口不重送）
+
+# 同时间只跑一个，避免与本地代理或另一次执行并发刷新同一支 token
+concurrency:
+  group: codex-check
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      # Discord webhook 与手动执行模式都在面板「Codex 帐号 → 设定」中，
+      # 这里只需要面板网址和密码；脚本零第三方依赖，无需 pip install。
+      - name: Run codex check
+        env:
+          PAGES_URL: ${{ secrets.PAGES_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          TRIGGER: ${{ github.event_name == 'schedule' && 'schedule' || 'manual' }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python -u codex_check.py

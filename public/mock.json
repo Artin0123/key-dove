@@ -1617,5 +1617,101 @@
   "run_status": {
     "running": true,
     "started_at": "2026-05-20T02:10:33Z"
-  }
+  },
+  "codex_config": {
+    "repo_url": "",
+    "manual_mode": "usage",
+    "discord_webhook_url": ""
+  },
+  "codex_accounts": [
+    {
+      "id": "mock-codex-1",
+      "email": "a@example.com",
+      "account_id": "acct-aaaa1111",
+      "plan_type": "plus",
+      "expires_at": 1767225600000,
+      "enabled": true,
+      "disabled": false,
+      "usage": {
+        "fetchedAt": 1765000000,
+        "planType": "plus",
+        "windows": [
+          {
+            "name": "primary",
+            "usedPercent": 12.5,
+            "windowSeconds": 18000,
+            "resetAt": 1765018000,
+            "resetAfterSeconds": 18000
+          },
+          {
+            "name": "secondary",
+            "usedPercent": 35,
+            "windowSeconds": 604800,
+            "resetAt": 1765518000,
+            "resetAfterSeconds": 604800
+          }
+        ]
+      },
+      "usage_error": null,
+      "last_run": {
+        "at": "2026-12-06T00:05:00.000Z",
+        "mode": "hi",
+        "status": "sent",
+        "reason": "窗口 primary",
+        "upstream_error": null
+      },
+      "updated_at": 1764960300000
+    },
+    {
+      "id": "mock-codex-2",
+      "email": "b@example.com",
+      "account_id": "acct-bbbb2222",
+      "plan_type": "pro",
+      "expires_at": 1767225600000,
+      "enabled": true,
+      "disabled": true,
+      "usage": {
+        "fetchedAt": 1765000000,
+        "planType": "pro",
+        "windows": [
+          {
+            "name": "primary",
+            "usedPercent": 100,
+            "windowSeconds": 18000,
+            "resetAt": 1765018000,
+            "resetAfterSeconds": 18000
+          },
+          {
+            "name": "secondary",
+            "usedPercent": 42,
+            "windowSeconds": 604800,
+            "resetAt": 1765518000,
+            "resetAfterSeconds": 604800
+          }
+        ]
+      },
+      "usage_error": null,
+      "last_run": {
+        "at": "2026-12-06T00:06:00.000Z",
+        "mode": "hi",
+        "status": "failed",
+        "reason": "hi failed: HTTP 429: rate limited",
+        "upstream_error": "HTTP 429: rate limited"
+      },
+      "updated_at": 1764960360000
+    },
+    {
+      "id": "mock-codex-3",
+      "email": "",
+      "account_id": "acct-cccc3333",
+      "plan_type": "free",
+      "expires_at": 1767225600000,
+      "enabled": false,
+      "disabled": false,
+      "usage": null,
+      "usage_error": "usage fetch failed: HTTP 401: unauthorized",
+      "last_run": null,
+      "updated_at": 1764960000000
+    }
+  ]
 }

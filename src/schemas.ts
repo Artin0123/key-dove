@@ -84,3 +84,54 @@ export const postSettingsBodySchema = z.object({
   proxy_max_retries: z.union([z.number(), z.string()]).optional(),
   version: z.number().optional(),
 });
+
+// ── Codex 帳號端點（docs/codex-integration-plan-1205.md 第 6.2 節契約）──
+
+export const codexIdsSchema = z.object({
+  ids: z
+    .array(z.string().min(1))
+    .min(1, "ids 不能为空"),
+});
+
+export const codexEnabledSchema = z
+  .object({
+    ids: z.array(z.string().min(1)).min(1, "ids 不能为空"),
+    enabled: z.boolean().optional(),
+    disabled: z.boolean().optional(),
+  })
+  .refine((d) => d.enabled !== undefined || d.disabled !== undefined, {
+    message: "enabled / disabled 至少择一",
+  });
+
+export const codexRefreshSchema = z.object({
+  force: z.boolean().optional(),
+});
+
+export const codexStatusUpdateSchema = z.object({
+  id: z.string().min(1, "Missing id"),
+  usage: z.any().optional(),
+  usage_error: z.string().nullable().optional(),
+  last_run: z.any().optional(),
+  disabled: z.boolean().optional(),
+});
+
+export const codexStatusSchema = z.object({
+  updates: z
+    .array(codexStatusUpdateSchema)
+    .min(1, "updates 不能为空"),
+});
+
+export const codexLogsSchema = z.object({
+  ts: z.number().optional(),
+  method: z.string().min(1, "Missing method"),
+  path: z.string().min(1, "Missing path"),
+  model: z.string().nullable().optional(),
+  stream: z.boolean().optional(),
+  status: z.number().int("status 必须是整数"),
+  ttfb_ms: z.number().nullable().optional(),
+  duration_ms: z.number().nullable().optional(),
+  account_label: z.string().min(1, "Missing account_label"),
+  error: z.string().nullable().optional(),
+  req_body: z.string().nullable().optional(),
+  res_body: z.string().nullable().optional(),
+});

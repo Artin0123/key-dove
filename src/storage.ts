@@ -29,6 +29,22 @@ export const D1_SCHEMA = [
     "error TEXT, " +
     "req_body TEXT, " +
     "res_body TEXT)",
+  "CREATE TABLE IF NOT EXISTS codex_accounts (" +
+    "id TEXT PRIMARY KEY, " +
+    "email TEXT NOT NULL DEFAULT '', " +
+    "account_id TEXT NOT NULL DEFAULT '', " +
+    "plan_type TEXT NOT NULL DEFAULT '', " +
+    "id_token TEXT NOT NULL DEFAULT '', " +
+    "access_token TEXT NOT NULL, " +
+    "refresh_token TEXT NOT NULL, " +
+    "expires_at INTEGER NOT NULL DEFAULT 0, " +
+    "enabled INTEGER NOT NULL DEFAULT 1, " +
+    "disabled INTEGER NOT NULL DEFAULT 0, " +
+    "refreshing_until INTEGER NOT NULL DEFAULT 0, " +
+    "usage_json TEXT, " +
+    "usage_error TEXT, " +
+    "last_run_json TEXT, " +
+    "updated_at INTEGER NOT NULL)",
 ];
 
 export const schemaReady = new WeakMap<object, boolean | Promise<void>>();

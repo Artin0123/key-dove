@@ -60,7 +60,9 @@ src/
   schemas.ts            Zod 請求資料驗證綱要
   settings.ts           服務商與全域設定規格驗證
   settings-handlers.ts  設定儲存與原子批次更新
-  storage.ts            D1 / KV 儲存層抽象
+  storage.ts            D1 / KV 儲存層抽象（含 codex_accounts 表）
+  codex.ts              Codex 上游常數、JWT claims、CPA JSON 與 token 刷新純邏輯
+  codex-handlers.ts     Codex 帳號管理 API（D1 限定：集中刷新／狀態回寫／日誌上報）
   utils.ts              後端共用工具函式
 public/
   _worker.js            Cloudflare Pages 邊緣閘道（由 esbuild 從 src/index.ts 打包生成，不入庫）
@@ -75,7 +77,8 @@ scripts/
   check-syntax.mjs      語法檢查腳本
 tests/                  全離線回歸測試套件（Node.js + Python）
 async_test_keys.py      每日批量並發檢測腳本
-.github/workflows/      GitHub Actions 定時工作流
+codex_check.py          Codex 帳號每日巡檢腳本（GHA 用，零第三方依賴）
+.github/workflows/      GitHub Actions 定時工作流（main.yml 測 Key；codex-check.yml 巡檢 Codex）
 docs/                   規範快照、擴充計畫與架構決策紀錄（ADR）
 ```
 
@@ -84,7 +87,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 > - 前端介面：編輯 `frontend/*.tsx` 或 `public/` 樣式。
 > - 構建產物：執行 `npm run build`（呼叫 `scripts/build.mjs`，由 `esbuild` 於毫秒內生成 `public/_worker.js` 與 `public/dist/bundle.js`）。
 > - 型別檢驗：執行 `npm run check`（`tsc --noEmit` 搭配構建檢查）。
-> - 完整测试：執行 `npm test`（98 項單元與整合測試）。
+> - 完整测试：執行 `npm test`（107 項單元與整合測試；另有 `python -m unittest tests/test_codex_check.py` 驗證 Codex 巡檢腳本）。
 
 ## 快速开始
 
@@ -161,6 +164,14 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 - **导出 `.txt`**：导出清理空白后的密钥文件（每行一把，可直接贴回）。
 - **三段排序**：循环切换「默认顺序 → ASCII 递增 → ASCII 递减」，保存时不会自动重排。
 - **删除确认**：保存时若密钥数量减少，操作区会展开待删除数量与遮罩清单，确认后才会写入。
+
+### 1.4 Codex 帐号管理（需 D1）
+
+「Codex 帐号」分页仅于 `STORAGE_BACKEND=d1` 时显示，用于管理 ChatGPT / Codex 帐号凭证与每日保活巡检（完整设计见 `docs/codex-integration-plan-1205.md`）：
+
+1. **导入帐号**：点击「导入 CPA JSON」选择自旧站导出的 CPA 凭证文件（单笔物件或阵列皆可；以 `account_id` 去重 upsert）。也可由本地代理 OAuth 登入后自动上传。
+2. **每日巡检与保活**：`.github/workflows/codex-check.yml` 每日 UTC 00:00 自动执行 `codex_check.py`（零依赖，无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`）：查额度 → 窗口未开始倒数才送 hi → 结果写回面板；手动 `workflow_dispatch` 依「设定」中的手动模式（仅查额度／查额度＋送 hi）。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
+3. **代理停用状态**：本地代理遇 429 或连续失败时自动标记「已停用」，可于此分页单笔「恢复」或勾选后「恢复选中」；不影响每日保活。
 
 ### 2. 配置 GitHub Actions 与填写设定
 

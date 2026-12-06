@@ -1,0 +1,724 @@
+// Codex 帳號管理 API（嚴格限定 STORAGE_BACKEND=d1）。
+// 端點契約見 docs/codex-integration-plan-1205.md 第 3.3 / 6.2 節：
+// 驗證沿用 src/auth.ts 的 requireAuth()；驗證層不另建雙套邏輯。
+
+import { json, parseJsonObject } from "./utils";
+import { requireAuth } from "./auth";
+import { store, storageBackendName, ensureSchemaFor, hasD1 } from "./storage";
+import { isHttpUrl, D1_IN_CHUNK_SIZE } from "./settings";
+import { getDbState } from "./proxy-state";
+import { flushProxyWrites, sanitizeLogBody, summarizeErrorText } from "./proxy-logs";
+import {
+  REFRESH_MARGIN_MS,
+  REFRESH_LEASE_MS,
+  CODEX_CONFIG_KEY,
+  CodexUpstreamError,
+  applyTokenResponse,
+  normalizeCodexConfig,
+  parseCpaItem,
+  requestRefresh,
+  toCpa,
+  type CodexConfig,
+  type CodexCredential,
+} from "./codex";
+import {
+  codexEnabledSchema,
+  codexIdsSchema,
+  codexLogsSchema,
+  codexRefreshSchema,
+  codexStatusSchema,
+} from "./schemas";
+
+/** 每次搶不到租約的輪詢等待上限（約 15 秒後放棄，回傳最新值） */
+const REFRESH_POLL_ATTEMPTS = 15;
+let refreshPollDelayMs = 1_000;
+
+export function codexTestHooks() {
+  return {
+    setRefreshPollDelay(ms: any) {
+      refreshPollDelayMs = Math.max(0, Number(ms) || 0);
+    },
+    resetRefreshPollDelay() {
+      refreshPollDelayMs = 1_000;
+    },
+  };
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Codex 功能僅在 D1 模式開放；KV 模式不做降級相容層。 */
+export function rejectIfCodexNotD1(env: any): Response | null {
+  if (storageBackendName(env) !== "d1") {
+    return json(
+      {
+        error:
+          "Codex 功能需要 STORAGE_BACKEND=d1（KV 模式不支援帳號管理與額度面板）",
+        code: "CODEX_DISABLED",
+      },
+      503,
+    );
+  }
+  return null;
+}
+
+async function requireCodexD1(
+  request: Request,
+  env: any,
+): Promise<Response | null> {
+  if (!(await requireAuth(request, env))) {
+    return json({ error: "Unauthorized" }, 401);
+  }
+  const blocked = rejectIfCodexNotD1(env);
+  if (blocked) return blocked;
+  if (!hasD1(env)) {
+    return json({ error: "STORAGE_BACKEND=d1 但没有绑定 D1 数据库 DB" }, 500);
+  }
+  return null;
+}
+
+// ── 序列化 ─────────────────────────────────────────────────────────────────
+
+function serializeAccountRow(row: any, withTokens = false): any {
+  const out: any = {
+    id: row.id,
+    email: row.email || "",
+    account_id: row.account_id || "",
+    plan_type: row.plan_type || "",
+    expires_at: Number(row.expires_at) || 0,
+    enabled: !!row.enabled,
+    disabled: !!row.disabled,
+    usage: parseJsonObject(row.usage_json),
+    usage_error: row.usage_error || null,
+    last_run: parseJsonObject(row.last_run_json),
+    updated_at: Number(row.updated_at) || 0,
+  };
+  if (withTokens) {
+    out.id_token = row.id_token || "";
+    out.access_token = row.access_token || "";
+    out.refresh_token = row.refresh_token || "";
+  }
+  return out;
+}
+
+async function getCodexConfig(env: any): Promise<CodexConfig> {
+  const raw = await store(env).get(CODEX_CONFIG_KEY);
+  return normalizeCodexConfig(parseJsonObject(raw));
+}
+
+// ── 面板管理端點 ───────────────────────────────────────────────────────────
+
+export async function handleGetCodexAccounts(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const res = await db
+    .prepare("SELECT * FROM codex_accounts ORDER BY email ASC, id ASC")
+    .all();
+  return json({
+    ok: true,
+    accounts: (res.results || []).map((r: any) => serializeAccountRow(r)),
+  });
+}
+
+function chunkIds(ids: string[]): string[][] {
+  const out: string[][] = [];
+  for (let i = 0; i < ids.length; i += D1_IN_CHUNK_SIZE) {
+    out.push(ids.slice(i, i + D1_IN_CHUNK_SIZE));
+  }
+  return out;
+}
+
+export async function handleCodexSetEnabled(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const parsed = codexEnabledSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const now = Date.now();
+  const stmts: any[] = [];
+  if (parsed.data.enabled !== undefined) {
+    for (const chunk of chunkIds(parsed.data.ids)) {
+      const sql =
+        "UPDATE codex_accounts SET enabled = ?, updated_at = ? " +
+        `WHERE id IN (${chunk.map(() => "?").join(",")})`;
+      stmts.push(
+        db.prepare(sql).bind(parsed.data.enabled ? 1 : 0, now, ...chunk),
+      );
+    }
+  }
+  if (parsed.data.disabled !== undefined) {
+    for (const chunk of chunkIds(parsed.data.ids)) {
+      const sql =
+        "UPDATE codex_accounts SET disabled = ?, updated_at = ? " +
+        `WHERE id IN (${chunk.map(() => "?").join(",")})`;
+      stmts.push(
+        db.prepare(sql).bind(parsed.data.disabled ? 1 : 0, now, ...chunk),
+      );
+    }
+  }
+  await db.batch(stmts);
+  return json({ ok: true });
+}
+
+export async function handleCodexDeleteAccounts(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const parsed = codexIdsSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const stmts = chunkIds(parsed.data.ids).map((chunk) =>
+    db.prepare(
+      `DELETE FROM codex_accounts WHERE id IN (${chunk.map(() => "?").join(",")})`,
+    ).bind(...chunk),
+  );
+  await db.batch(stmts);
+  return json({ ok: true });
+}
+
+/** 依 account_id（無則 email）去重 upsert；保留既有 id、enabled/disabled 與額度狀態 */
+async function upsertCodexCredentials(
+  db: any,
+  creds: CodexCredential[],
+): Promise<number> {
+  const existing = await db
+    .prepare("SELECT id, account_id, email FROM codex_accounts")
+    .all();
+  const byAccountId = new Map<string, string>();
+  const byEmailOnly = new Map<string, string>();
+  for (const row of existing.results || []) {
+    if (row.account_id) {
+      if (!byAccountId.has(row.account_id)) byAccountId.set(row.account_id, row.id);
+    } else if (row.email && !byEmailOnly.has(row.email)) {
+      byEmailOnly.set(row.email, row.id);
+    }
+  }
+
+  const now = Date.now();
+  const stmts: any[] = [];
+  for (const cred of creds) {
+    const id =
+      (cred.account_id && byAccountId.get(cred.account_id)) ||
+      (!cred.account_id && cred.email ? byEmailOnly.get(cred.email) : undefined) ||
+      crypto.randomUUID();
+    if (cred.account_id) byAccountId.set(cred.account_id, id);
+    else if (cred.email) byEmailOnly.set(cred.email, id);
+
+    stmts.push(
+      db
+        .prepare(
+          "INSERT INTO codex_accounts (" +
+            "id, email, account_id, plan_type, id_token, access_token, " +
+            "refresh_token, expires_at, enabled, disabled, refreshing_until, " +
+            "usage_json, usage_error, last_run_json, updated_at" +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, NULL, NULL, NULL, ?) " +
+            "ON CONFLICT(id) DO UPDATE SET " +
+            "email = excluded.email, " +
+            "account_id = excluded.account_id, " +
+            "plan_type = excluded.plan_type, " +
+            "id_token = excluded.id_token, " +
+            "access_token = excluded.access_token, " +
+            "refresh_token = excluded.refresh_token, " +
+            "expires_at = excluded.expires_at, " +
+            "updated_at = excluded.updated_at",
+        )
+        .bind(
+          id,
+          cred.email,
+          cred.account_id,
+          cred.plan_type,
+          cred.id_token,
+          cred.access_token,
+          cred.refresh_token,
+          cred.expires_at,
+          now,
+        ),
+    );
+  }
+  if (stmts.length) await db.batch(stmts);
+  return stmts.length;
+}
+
+/** 解析匯入 body：裸陣列 CpaItem[]、{ accounts: CpaItem[] } 或單筆 CpaItem */
+function extractCpaItems(body: any): { items: any[] | null; error?: string } {
+  if (Array.isArray(body)) return { items: body };
+  if (!body || typeof body !== "object") {
+    return { items: null, error: "Invalid JSON body" };
+  }
+  if (Array.isArray(body.accounts)) return { items: body.accounts };
+  if (
+    "access_token" in body ||
+    "refresh_token" in body ||
+    "id_token" in body
+  ) {
+    return { items: [body] };
+  }
+  return { items: null, error: "需為 CpaItem[]、{ accounts: [...] } 或單筆 CPA 欄位物件" };
+}
+
+export async function handleCodexImport(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const { items, error } = extractCpaItems(body);
+  if (!items) return json({ error: error || "Invalid JSON body" }, 400);
+
+  const creds: CodexCredential[] = [];
+  const errors: Array<{ index: number; error: string }> = [];
+  for (let i = 0; i < items.length; i++) {
+    const parsed = parseCpaItem(items[i]);
+    if (parsed.credential) creds.push(parsed.credential);
+    else errors.push({ index: i, error: parsed.error || "無法解析" });
+  }
+
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const imported = creds.length ? await upsertCodexCredentials(db, creds) : 0;
+  return json({ ok: true, imported, errors });
+}
+
+export async function handleCodexExport(
+  request: Request,
+  env: any,
+  url: URL,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+
+  const idsParam = (url.searchParams.get("ids") || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  let rows: any[] = [];
+  if (!idsParam.length) {
+    const res = await db
+      .prepare("SELECT * FROM codex_accounts ORDER BY email ASC, id ASC")
+      .all();
+    rows = res.results || [];
+  } else {
+    const stmts = chunkIds(idsParam).map((chunk) =>
+      db
+        .prepare(
+          `SELECT * FROM codex_accounts WHERE id IN (${chunk.map(() => "?").join(",")}) ORDER BY email ASC, id ASC`,
+        )
+        .bind(...chunk),
+    );
+    const results = await db.batch(stmts);
+    for (const r of results) rows.push(...(r.results || []));
+  }
+
+  const items = rows.map(toCpa);
+  // 匯出 CPA 格式 JSON：單筆回傳物件，多筆回傳陣列（與匯入格式對稱）
+  return json(items.length === 1 ? items[0] : items);
+}
+
+export async function handleGetCodexConfig(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  return json({ ok: true, config: await getCodexConfig(env) });
+}
+
+export async function handlePutCodexConfig(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return json({ error: "Invalid JSON body" }, 400);
+  }
+
+  const existing = await getCodexConfig(env);
+  const next: CodexConfig = {
+    repo_url:
+      typeof body.repo_url === "string" ? body.repo_url.trim() : existing.repo_url,
+    manual_mode:
+      body.manual_mode === undefined
+        ? existing.manual_mode
+        : body.manual_mode,
+    discord_webhook_url:
+      typeof body.discord_webhook_url === "string"
+        ? body.discord_webhook_url.trim()
+        : existing.discord_webhook_url,
+  };
+  if (next.manual_mode !== "hi" && next.manual_mode !== "usage") {
+    return json({ error: "manual_mode 必须是 hi 或 usage" }, 400);
+  }
+  if (next.repo_url && !isHttpUrl(next.repo_url)) {
+    return json({ error: "Repo 网址必须以 http:// 或 https:// 开头" }, 400);
+  }
+  if (next.discord_webhook_url && !isHttpUrl(next.discord_webhook_url)) {
+    return json({ error: "Discord Webhook 网址必须以 http:// 或 https:// 开头" }, 400);
+  }
+
+  await store(env).put(CODEX_CONFIG_KEY, JSON.stringify(next));
+  return json({ ok: true, config: next });
+}
+
+// ── GHA 與本地代理共用端點 ─────────────────────────────────────────────────
+
+export async function handleGetCodexSync(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const res = await db
+    .prepare(
+      "SELECT * FROM codex_accounts WHERE enabled = 1 ORDER BY email ASC, id ASC",
+    )
+    .all();
+  return json({
+    ok: true,
+    accounts: (res.results || []).map((r: any) => serializeAccountRow(r, true)),
+    config: await getCodexConfig(env),
+  });
+}
+
+function refreshPayload(row: any): Response {
+  return json({
+    ok: true,
+    account: {
+      id: row.id,
+      access_token: row.access_token || "",
+      refresh_token: row.refresh_token || "",
+      id_token: row.id_token || "",
+      expires_at: Number(row.expires_at) || 0,
+      email: row.email || "",
+      plan_type: row.plan_type || "",
+    },
+  });
+}
+
+async function getAccountRow(db: any, id: string): Promise<any | null> {
+  return await db
+    .prepare("SELECT * FROM codex_accounts WHERE id = ?")
+    .bind(id)
+    .first();
+}
+
+async function releaseLease(db: any, id: string): Promise<void> {
+  await db
+    .prepare("UPDATE codex_accounts SET refreshing_until = 0 WHERE id = ?")
+    .bind(id)
+    .run();
+}
+
+/**
+ * 雲端集中刷新：先檢查 D1 是否已被其他端換新（仍有效直接回傳），
+ * 再以 refreshing_until 原子租約互斥搶 20 秒租約後直連 auth.openai.com 換 token。
+ */
+export async function handleCodexRefresh(
+  request: Request,
+  env: any,
+  id: string,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+
+  let body: any = null;
+  try {
+    body = await request.json();
+  } catch {
+    // 空 body 允許（force 預設 false）
+  }
+  const parsed = codexRefreshSchema.safeParse(body ?? {});
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const force = parsed.data.force === true;
+
+  const freshEnough = (row: any) =>
+    Number(row.expires_at) - Date.now() >= REFRESH_MARGIN_MS;
+
+  let row = await getAccountRow(db, id);
+  if (!row) return json({ error: "Not Found" }, 404);
+  if (!force && freshEnough(row)) return refreshPayload(row);
+  const initialAccessToken = row.access_token || "";
+
+  for (let attempt = 0; attempt < REFRESH_POLL_ATTEMPTS; attempt++) {
+    const now = Date.now();
+    const grab = await db
+      .prepare(
+        "UPDATE codex_accounts SET refreshing_until = ? " +
+          "WHERE id = ? AND refreshing_until < ?",
+      )
+      .bind(now + REFRESH_LEASE_MS, id, now)
+      .run();
+    if (Number(grab?.meta?.changes) > 0) {
+      // 搶到租約：重讀一次，避免覆蓋剛被其他端換好的 token
+      // （force 明確要求刷新，故不因「仍有效」跳過）
+      const current = await getAccountRow(db, id);
+      if (!current) {
+        await releaseLease(db, id);
+        return json({ error: "Not Found" }, 404);
+      }
+      if (!force && freshEnough(current)) {
+        await releaseLease(db, id);
+        return refreshPayload(current);
+      }
+      try {
+        const data = await requestRefresh(current.refresh_token);
+        const fields = applyTokenResponse(
+          {
+            id_token: current.id_token || "",
+            access_token: current.access_token || "",
+            refresh_token: current.refresh_token || "",
+          },
+          data,
+          Date.now(),
+        );
+        const email = fields.email || current.email || "";
+        const planType = fields.plan_type || current.plan_type || "";
+        await db
+          .prepare(
+            "UPDATE codex_accounts SET " +
+              "id_token = ?, access_token = ?, refresh_token = ?, expires_at = ?, " +
+              "email = ?, plan_type = ?, updated_at = ?, refreshing_until = 0 " +
+              "WHERE id = ?",
+          )
+          .bind(
+            fields.id_token,
+            fields.access_token,
+            fields.refresh_token,
+            fields.expires_at,
+            email,
+            planType,
+            Date.now(),
+            id,
+          )
+          .run();
+        return refreshPayload({
+          ...current,
+          id_token: fields.id_token,
+          access_token: fields.access_token,
+          refresh_token: fields.refresh_token,
+          expires_at: fields.expires_at,
+          email,
+          plan_type: planType,
+        });
+      } catch (err: any) {
+        await releaseLease(db, id);
+        if (err instanceof CodexUpstreamError && err.kind === "refresh_invalid") {
+          return json(
+            { error: `refresh_invalid: ${err.message}`, code: "REFRESH_INVALID" },
+            401,
+          );
+        }
+        return json(
+          { error: err?.message || "token refresh failed" },
+          502,
+        );
+      }
+    }
+
+    // 搶不到租約：短暫輪詢重讀，期間若已被換新就直接回傳最新憑證
+    await sleep(refreshPollDelayMs);
+    row = await getAccountRow(db, id);
+    if (!row) return json({ error: "Not Found" }, 404);
+    if (
+      (row.access_token || "") !== initialAccessToken ||
+      (!force && freshEnough(row))
+    ) {
+      return refreshPayload(row);
+    }
+  }
+  // 放棄等待：回傳目前最新值（憑證可能仍舊，由呼叫端自行重試）
+  return refreshPayload(row);
+}
+
+export async function handleCodexOauth(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const parsed = parseCpaItem(body);
+  if (!parsed.credential) {
+    return json({ error: parsed.error || "Invalid body" }, 400);
+  }
+  if (!parsed.credential.account_id) {
+    return json({ error: "缺少 account_id" }, 400);
+  }
+  if (!parsed.credential.access_token) {
+    return json({ error: "缺少 access_token" }, 400);
+  }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  await upsertCodexCredentials(db, [parsed.credential]);
+  const row = await db
+    .prepare("SELECT id FROM codex_accounts WHERE account_id = ?")
+    .bind(parsed.credential.account_id)
+    .first();
+  return json({ ok: true, id: row ? row.id : null });
+}
+
+/** 整批或單筆、部分欄位狀態回寫（GHA 巡檢與本地代理低頻事件共用） */
+export async function handleCodexStatus(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const parsed = codexStatusSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const now = Date.now();
+  const stmts: any[] = [];
+  for (const u of parsed.data.updates) {
+    const sets: string[] = ["updated_at = ?"];
+    const params: any[] = [now];
+    if ("usage" in u) {
+      if (u.usage === null) {
+        sets.push("usage_json = NULL");
+      } else if (u.usage && typeof u.usage === "object" && !Array.isArray(u.usage)) {
+        sets.push("usage_json = ?");
+        params.push(JSON.stringify(u.usage));
+      } else {
+        return json({ error: "usage 必须是物件或 null" }, 400);
+      }
+    }
+    if ("usage_error" in u) {
+      sets.push("usage_error = ?");
+      params.push(
+        typeof u.usage_error === "string" && u.usage_error.trim()
+          ? u.usage_error.trim().slice(0, 500)
+          : null,
+      );
+    }
+    if ("last_run" in u) {
+      if (u.last_run === null) {
+        sets.push("last_run_json = NULL");
+      } else if (u.last_run && typeof u.last_run === "object" && !Array.isArray(u.last_run)) {
+        sets.push("last_run_json = ?");
+        params.push(JSON.stringify(u.last_run));
+      } else {
+        return json({ error: "last_run 必须是物件或 null" }, 400);
+      }
+    }
+    if ("disabled" in u) {
+      sets.push("disabled = ?");
+      params.push(u.disabled ? 1 : 0);
+    }
+    stmts.push(
+      db
+        .prepare(`UPDATE codex_accounts SET ${sets.join(", ")} WHERE id = ?`)
+        .bind(...params, u.id),
+    );
+  }
+  await db.batch(stmts);
+  return json({ ok: true, updated: stmts.length });
+}
+
+/** 本地代理背景上報原始請求／回應 payload，寫入既有 proxy_logs 表 */
+export async function handleCodexLogs(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
+  }
+  const parsed = codexLogsSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const d = parsed.data;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+
+  const row = {
+    ts:
+      typeof d.ts === "number" && Number.isFinite(d.ts) && d.ts > 0
+        ? d.ts
+        : Date.now(),
+    alias: "codex",
+    provider_type: "codex",
+    method: d.method,
+    path: d.path,
+    model: d.model || null,
+    stream: d.stream === true ? 1 : 0,
+    status: d.status,
+    ttfb_ms: typeof d.ttfb_ms === "number" ? d.ttfb_ms : null,
+    duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : null,
+    key_id: null,
+    api_key: d.account_label,
+    colo: null,
+    client_ip: null,
+    user_agent: null,
+    error: summarizeErrorText(d.error || null),
+    req_body: sanitizeLogBody(d.req_body ?? null),
+    res_body: sanitizeLogBody(d.res_body ?? null),
+  };
+  await flushProxyWrites(db, getDbState(db), [], row);
+  return json({ ok: true });
+}

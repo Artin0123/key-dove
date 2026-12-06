@@ -3428,3 +3428,527 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
   assert.equal(d1.data.log.client_ip, "203.0.113.55");
   assert.equal(d2.data.log.client_ip, "198.51.100.9");
 });
+
+// ── Codex accounts (D1-only, docs/codex-integration-plan-1205.md) ────────────
+
+function cpaItem(overrides = {}) {
+  return {
+    id_token: "",
+    access_token: "old-access-token",
+    refresh_token: "old-refresh-token",
+    account_id: "acct-test-1111",
+    last_refresh: "2026-12-01T00:00:00.000Z",
+    email: "user@example.com",
+    type: "codex",
+    expired: "2026-12-16T00:00:00.000Z",
+    plan_type: "plus",
+    ...overrides,
+  };
+}
+
+async function importCpa(env, items) {
+  return asJson(
+    await request(env, "/api/codex/import", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ accounts: items }),
+    }),
+  );
+}
+
+function withTokenEndpointMock(handler, fn) {
+  const orig = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (input, init = {}) => {
+    const url = String(input && input.url ? input.url : input);
+    if (url === "https://auth.openai.com/oauth/token") {
+      calls.push({ url, init });
+      return handler(init);
+    }
+    return orig(input, init);
+  };
+  return Promise.resolve(fn(calls)).finally(() => {
+    globalThis.fetch = orig;
+  });
+}
+
+test("codex endpoints are D1-only: KV mode returns 503 and unauthenticated calls stay 401", async () => {
+  const kvEnv = makeEnv({ vars: { STORAGE_BACKEND: "kv" } });
+  const kvBlocked = await asJson(
+    await request(kvEnv, "/api/codex/accounts", { headers: adminHeaders() }),
+  );
+  assert.equal(kvBlocked.status, 503);
+  assert.equal(kvBlocked.data.code, "CODEX_DISABLED");
+
+  const d1Env = makeEnv();
+  const unauth = await asJson(await request(d1Env, "/api/codex/accounts"));
+  assert.equal(unauth.status, 401);
+
+  const ok = await asJson(
+    await request(d1Env, "/api/codex/accounts", { headers: adminHeaders() }),
+  );
+  assert.equal(ok.status, 200);
+  assert.ok(ok.data.ok);
+  assert.deepEqual(ok.data.accounts, []);
+});
+
+test("codex import accepts CPA JSON (single or array), dedupes by account_id, and export round-trips", async () => {
+  const env = makeEnv();
+  const first = await importCpa(env, [cpaItem()]);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.ok, true);
+  assert.equal(first.data.imported, 1);
+
+  // 同 account_id 重复导入：去重 upsert，不新增行
+  const again = await importCpa(env, [cpaItem({ email: "updated@example.com" })]);
+  assert.equal(again.data.imported, 1);
+
+  const accounts = await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  );
+  assert.equal(accounts.data.accounts.length, 1);
+  const a = accounts.data.accounts[0];
+  assert.equal(a.email, "updated@example.com");
+  assert.equal(a.account_id, "acct-test-1111");
+  assert.equal(a.plan_type, "plus");
+  assert.equal(a.enabled, true);
+  assert.equal(a.disabled, false);
+  assert.ok(a.expires_at > 0);
+  // 列表不得泄漏任何明文 token
+  assert.equal("access_token" in a, false);
+  assert.equal("refresh_token" in a, false);
+  assert.equal("id_token" in a, false);
+
+  const bad = await importCpa(env, [cpaItem({ refresh_token: "" }), { foo: 1 }]);
+  assert.equal(bad.data.imported, 0);
+  assert.equal(bad.data.errors.length, 2);
+
+  // 匯出：单笔回传物件，欄位對齊 CPA 格式
+  const listRes = await request(env, "/api/codex/accounts", { headers: adminHeaders() });
+  const listData = (await asJson(listRes)).data;
+  const exportRes = await request(
+    env,
+    `/api/codex/export?ids=${encodeURIComponent(listData.accounts[0].id)}`,
+    { headers: adminHeaders() },
+  );
+  const exported = await exportRes.json();
+  assert.equal(exported.type, "codex");
+  assert.equal(exported.account_id, "acct-test-1111");
+  assert.equal(exported.access_token, "old-access-token");
+  assert.equal(exported.refresh_token, "old-refresh-token");
+  assert.equal(exported.plan_type, "plus");
+  assert.ok(exported.expired);
+});
+
+test("codex enabled/delete batch ops, partial status updates, and sync returns only enabled accounts with tokens", async () => {
+  const env = makeEnv();
+  await importCpa(env, [
+    cpaItem({ account_id: "acct-a", email: "a@example.com" }),
+    cpaItem({ account_id: "acct-b", email: "b@example.com" }),
+  ]);
+  const list = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  assert.equal(list.length, 2);
+  const [a, b] = list;
+
+  // 批次停用 a（GHA 不再巡检）
+  const off = await asJson(
+    await request(env, "/api/codex/accounts/enabled", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ ids: [a.id], enabled: false }),
+    }),
+  );
+  assert.equal(off.data.ok, true);
+
+  // 本地代理低频事件：仅更新 disabled 与错误摘要，不动其他欄位
+  const status = await asJson(
+    await request(env, "/api/codex/status", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        updates: [
+          {
+            id: b.id,
+            disabled: true,
+            usage_error: "HTTP 429: rate limited",
+            usage: {
+              fetchedAt: 1765000000,
+              planType: "plus",
+              windows: [
+                {
+                  name: "primary",
+                  usedPercent: 12,
+                  windowSeconds: 18000,
+                  resetAt: 1765018000,
+                  resetAfterSeconds: 18000,
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    }),
+  );
+  assert.equal(status.data.ok, true);
+
+  // sync 只回 enabled=1 帐号，且附完整 token 供 GHA / 本地代理使用
+  const sync = (await asJson(
+    await request(env, "/api/codex/sync", { headers: adminHeaders() }),
+  )).data;
+  assert.equal(sync.accounts.length, 1);
+  assert.equal(sync.accounts[0].account_id, "acct-b");
+  assert.equal(sync.accounts[0].access_token, "old-access-token");
+  assert.equal(sync.accounts[0].disabled, true);
+  assert.deepEqual(sync.accounts[0].usage.windows[0].name, "primary");
+  assert.equal(sync.config.manual_mode, "usage");
+
+  const accounts = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  const rowB = accounts.find((r) => r.id === b.id);
+  assert.equal(rowB.disabled, true);
+  assert.equal(rowB.enabled, true);
+  assert.equal(rowB.usage_error, "HTTP 429: rate limited");
+
+  // 面板恢复代理停用
+  await request(env, "/api/codex/accounts/enabled", {
+    method: "POST",
+    headers: adminHeaders(),
+    body: JSON.stringify({ ids: [b.id], disabled: false }),
+  });
+  const recovered = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts.find((r) => r.id === b.id);
+  assert.equal(recovered.disabled, false);
+
+  // 批次删除
+  const del = await asJson(
+    await request(env, "/api/codex/accounts/delete", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ ids: [a.id, b.id] }),
+    }),
+  );
+  assert.equal(del.data.ok, true);
+  const empty = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  assert.equal(empty.length, 0);
+});
+
+test("codex refresh returns current credentials when still valid and rotates via auth.openai.com when expired", async () => {
+  const env = makeEnv();
+  await importCpa(env, [cpaItem({ expired: "2026-12-16T00:00:00.000Z" })]);
+  const list = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  const id = list[0].id;
+
+  await withTokenEndpointMock(
+    () =>
+      new Response(
+        JSON.stringify({
+          access_token: "new-access-token",
+          refresh_token: "new-refresh-token",
+          id_token: "",
+          expires_in: 3600,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      ),
+    async (calls) => {
+      // 仍有效：直接回传现有凭证，不打 token endpoint
+      const fresh = await asJson(
+        await request(env, `/api/codex/accounts/${id}/refresh`, {
+          method: "POST",
+          headers: adminHeaders(),
+        }),
+      );
+      assert.equal(fresh.status, 200);
+      assert.equal(fresh.data.account.access_token, "old-access-token");
+      assert.equal(calls.length, 0);
+
+      // force=true 视为过期：走云端集中刷新并写回
+      const forced = await asJson(
+        await request(env, `/api/codex/accounts/${id}/refresh`, {
+          method: "POST",
+          headers: adminHeaders(),
+          body: JSON.stringify({ force: true }),
+        }),
+      );
+      assert.equal(forced.data.ok, true);
+      assert.equal(forced.data.account.access_token, "new-access-token");
+      assert.equal(forced.data.account.refresh_token, "new-refresh-token");
+      assert.ok(forced.data.account.expires_at > Date.now());
+      assert.equal(calls.length, 1);
+      const form = String(calls[0].init.body);
+      assert.ok(form.includes("grant_type=refresh_token"));
+      assert.ok(form.includes("scope=openid+profile+email"));
+      assert.ok(form.includes("client_id=app_EMoamEEZ73f0CkXaXp7hrann"));
+
+      // 刷新后的新凭证已写回 D1，且未过期时不再打上游
+      const sync = (await asJson(
+        await request(env, "/api/codex/sync", { headers: adminHeaders() }),
+      )).data;
+      assert.equal(sync.accounts[0].access_token, "new-access-token");
+      const again = await asJson(
+        await request(env, `/api/codex/accounts/${id}/refresh`, {
+          method: "POST",
+          headers: adminHeaders(),
+        }),
+      );
+      assert.equal(again.data.account.access_token, "new-access-token");
+      assert.equal(calls.length, 1);
+    },
+  );
+});
+
+test("codex refresh marks refresh_invalid on reused/invalid grants and reports 401", async () => {
+  const env = makeEnv();
+  await importCpa(env, [cpaItem({ expired: "2020-01-01T00:00:00.000Z" })]);
+  const list = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+
+  await withTokenEndpointMock(
+    () =>
+      new Response(JSON.stringify({ error: "refresh_token_reused" }), {
+        status: 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+    async () => {
+      const res = await asJson(
+        await request(env, `/api/codex/accounts/${list[0].id}/refresh`, {
+          method: "POST",
+          headers: adminHeaders(),
+        }),
+      );
+      assert.equal(res.status, 401);
+      assert.equal(res.data.code, "REFRESH_INVALID");
+      assert.match(res.data.error, /refresh_invalid/);
+    },
+  );
+});
+
+test("codex refresh polls briefly when the lease is held and returns the latest stored credentials", async () => {
+  const env = makeEnv();
+  await importCpa(env, [cpaItem({ expired: "2020-01-01T00:00:00.000Z" })]);
+  const list = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  const id = list[0].id;
+
+  // 模拟另一端持有 20 秒租约
+  const db = env.DB;
+  await db
+    .prepare("UPDATE codex_accounts SET refreshing_until = ? WHERE id = ?")
+    .bind(Date.now() + 20_000, id)
+    .run();
+
+  const hooks = worker.__test;
+  hooks.setRefreshPollDelay(0);
+  try {
+    await withTokenEndpointMock(
+      () => new Response("{}", { status: 200 }),
+      async (calls) => {
+        const res = await asJson(
+          await request(env, `/api/codex/accounts/${id}/refresh`, {
+            method: "POST",
+            headers: adminHeaders(),
+          }),
+        );
+        assert.equal(res.status, 200);
+        assert.equal(res.data.account.access_token, "old-access-token");
+        assert.equal(calls.length, 0, "lease held by another party: no upstream call");
+      },
+    );
+  } finally {
+    hooks.resetRefreshPollDelay();
+  }
+});
+
+test("codex oauth upserts by account_id and keeps a stable row id", async () => {
+  const env = makeEnv();
+  const first = await asJson(
+    await request(env, "/api/codex/accounts/oauth", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id_token: "",
+        access_token: "at-1",
+        refresh_token: "rt-1",
+        account_id: "acct-oauth-1",
+        email: "oauth@example.com",
+        plan_type: "plus",
+        expires_at: Date.now() + 3_600_000,
+      }),
+    }),
+  );
+  assert.equal(first.data.ok, true);
+  const rowId = first.data.id;
+
+  const second = await asJson(
+    await request(env, "/api/codex/accounts/oauth", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        id_token: "",
+        access_token: "at-2",
+        refresh_token: "rt-2",
+        account_id: "acct-oauth-1",
+        email: "oauth@example.com",
+        plan_type: "plus",
+        expires_at: Date.now() + 7_200_000,
+      }),
+    }),
+  );
+  assert.equal(second.data.id, rowId);
+
+  const accounts = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts;
+  assert.equal(accounts.length, 1);
+  assert.equal(accounts[0].id, rowId);
+
+  const missing = await asJson(
+    await request(env, "/api/codex/accounts/oauth", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ access_token: "x", refresh_token: "y" }),
+    }),
+  );
+  assert.equal(missing.status, 400);
+});
+
+test("codex logs writes into proxy_logs with alias=codex and sanitized payloads", async () => {
+  const env = makeEnv();
+  const res = await asJson(
+    await request(env, "/api/codex/logs", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        ts: 1765000000000,
+        method: "POST",
+        path: "/v1/responses",
+        model: "gpt-6-luna",
+        stream: true,
+        status: 200,
+        ttfb_ms: 210,
+        duration_ms: 1540,
+        account_label: "user@example.com",
+        req_body: JSON.stringify({ model: "gpt-6-luna" }),
+        res_body: JSON.stringify({ output: [] }),
+      }),
+    }),
+  );
+  assert.equal(res.data.ok, true);
+
+  const list = await asJson(
+    await request(env, "/api/proxy/logs", { headers: adminHeaders() }),
+  );
+  assert.equal(list.data.logs.length, 1);
+  const log = list.data.logs[0];
+  assert.equal(log.alias, "codex");
+  assert.equal(log.provider_type, "codex");
+  assert.equal(log.status, 200);
+  assert.equal(log.stream, true);
+  assert.equal(log.model, "gpt-6-luna");
+
+  const detail = await asJson(
+    await request(env, `/api/proxy/logs?id=${log.id}`, { headers: adminHeaders() }),
+  );
+  // api_key 存放帐号 Email：列表自动脱敏、详情显示完整帐号
+  assert.equal(detail.data.log.api_key, "user@example.com");
+  assert.ok(detail.data.log.req_body.includes("gpt-6-luna"));
+});
+
+test("codex status rejects non-object usage and missing ids", async () => {
+  const env = makeEnv();
+  const badUsage = await asJson(
+    await request(env, "/api/codex/status", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ updates: [{ id: "nope", usage: "oops" }] }),
+    }),
+  );
+  assert.equal(badUsage.status, 400);
+
+  const badArrayUsage = await asJson(
+    await request(env, "/api/codex/status", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ updates: [{ id: "nope", usage: [] }] }),
+    }),
+  );
+  assert.equal(badArrayUsage.status, 400);
+
+  const empty = await asJson(
+    await request(env, "/api/codex/status", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ updates: [] }),
+    }),
+  );
+  assert.equal(empty.status, 400);
+});
+
+test("codex import accepts bare CPA JSON array and force-refresh waits for new token while lease held", async () => {
+  const env = makeEnv();
+  const futureExp = new Date(Date.now() + 7_200_000).toISOString();
+  const bareImport = await asJson(
+    await request(env, "/api/codex/import", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify([
+        {
+          id_token: "",
+          access_token: "revoked-at",
+          refresh_token: "rt-1",
+          account_id: "acct-bare-1",
+          email: "bare@example.com",
+          type: "codex",
+          expired: futureExp,
+        },
+      ]),
+    }),
+  );
+  assert.equal(bareImport.status, 200);
+  assert.equal(bareImport.data.imported, 1);
+
+  const list = await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  );
+  const id = list.data.accounts[0].id;
+
+  // 模擬另一端已搶到租約，且將在 20ms 後寫入新 access_token
+  await env.DB.prepare(
+    "UPDATE codex_accounts SET refreshing_until = ? WHERE id = ?",
+  )
+    .bind(Date.now() + 20_000, id)
+    .run();
+
+  const hooks = worker.__test;
+  hooks.setRefreshPollDelay(15);
+  try {
+    setTimeout(() => {
+      env.DB.prepare(
+        "UPDATE codex_accounts SET access_token = ?, refreshing_until = 0 WHERE id = ?",
+      )
+        .bind("rotated-at", id)
+        .run();
+    }, 25);
+
+    const res = await asJson(
+      await request(env, `/api/codex/accounts/${id}/refresh`, {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify({ force: true }),
+      }),
+    );
+    assert.equal(res.status, 200);
+    assert.equal(res.data.account.access_token, "rotated-at");
+  } finally {
+    hooks.resetRefreshPollDelay();
+  }
+});
