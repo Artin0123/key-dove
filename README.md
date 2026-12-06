@@ -167,7 +167,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 ### 1.4 Codex 帐号管理（需 D1）
 
-仅于 `STORAGE_BACKEND=d1` 时显示，通过顶部栏「设定」左侧的 `API Key` / `Codex 账号` 切换器在「来源管理」「测试结果」之间切换（切到 Codex 模式时「失效密钥」分页不可点击；在「代理转发」「请求记录」页切换器两边均不选且禁用；在「失效密钥」页切换器固定为变灰的 `API Key`），完整设计见 `docs/codex-integration-plan-1205.md`：
+仅于 `STORAGE_BACKEND=d1` 时显示，通过顶部栏「设定」左侧的 `API Key` / `Codex 账号` 切换器在「来源管理」「测试结果」之间切换（在「失效密钥」「代理转发」「请求记录」页切换器两边均不选且禁用），完整设计见 `docs/codex-integration-plan-1205.md`：
 
 1. **来源管理（Codex 账号）**：卡片布局管理账号启用状态（`enabled`）与到期时间；右上角提供「启用选中」「停用选中」「导入账号」（CPA 格式 `.json`，单笔物件或阵列皆可，以 `account_id` 去重 upsert），下方工具列提供可编辑的每日巡检「测试模型」（默认 `gpt-6-luna`）与「全部导出」。也可由本地代理 OAuth 登入后自动上传。另为防止冲突，一般 API Key 供应商禁止将转发别名设为保留名 `codex`。
 2. **每日巡检与测试结果**：合并进 `.github/workflows/main.yml` 每日 UTC 00:00（及手动 `workflow_dispatch`）统一执行 `codex_check.py` 与 `async_test_keys.py`（无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`；KV 模式或无启用账号时自动跳过）：查额度 → 窗口未开始倒数才用已设定的测试模型发送极简保活讯息（与 API Key 探测统一使用 `"only reply 1."`）→ 结果写回面板，最后由 `main.yml` 统一发送一则极简 Discord 通知（`✅ 测试完成` / `❌ 测试失败或被取消`）。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。

@@ -1483,8 +1483,15 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
   const editorSrc = readFrontend("components/EditorDialog.tsx");
   assert.match(editorSrc, /trimmedAlias === "codex"/);
 
-  // CodexModeSwitch: shared tabs leave neither selected + disabled; deadkeys locks API Key + disabled
-  const sharedSwitchRoot = createMockElement("div");
+  // CodexModeSwitch: deadkeys, proxy, and logs all leave neither selected + disabled
+  // and deadkeys tab stays clickable in Codex mode
+  const mainSrc = readFrontend("main.tsx");
+  assert.match(
+    mainSrc,
+    /activeTab === "deadkeys" \|\| activeTab === "proxy" \|\| activeTab === "logs"/,
+  );
+  assert.doesNotMatch(mainSrc, /disabled=\{isCodexMode\}/);
+  const lockedSwitchRoot = createMockElement("div");
   render(
     h(components.CodexModeSwitch, {
       mode: null,
@@ -1493,41 +1500,20 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
         throw new Error("must not fire when disabled");
       },
     }),
-    sharedSwitchRoot,
+    lockedSwitchRoot,
   );
   assert.equal(
-    hasNode(sharedSwitchRoot, (n) => (n.attributes?.class || "").includes("codex-mode-switch--disabled")),
+    hasNode(lockedSwitchRoot, (n) => (n.attributes?.class || "").includes("codex-mode-switch--disabled")),
     true,
   );
   assert.equal(
-    hasNode(sharedSwitchRoot, (n) => (n.attributes?.class || "").includes("active")),
+    hasNode(lockedSwitchRoot, (n) => (n.attributes?.class || "").includes("active")),
     false,
   );
-
-  const apiOnlySwitchRoot = createMockElement("div");
-  render(
-    h(components.CodexModeSwitch, {
-      mode: "apikey",
-      disabled: true,
-      onChange: () => {},
-    }),
-    apiOnlySwitchRoot,
-  );
-  assert.equal(
-    hasNode(apiOnlySwitchRoot, (n) => (n.attributes?.class || "").includes("codex-mode-switch--disabled")),
-    true,
-  );
   assert.equal(
     hasNode(
-      apiOnlySwitchRoot,
-      (n) => (n.attributes?.class || "").includes("active") && textOf(n).includes("API Key"),
-    ),
-    true,
-  );
-  assert.equal(
-    hasNode(
-      apiOnlySwitchRoot,
-      (n) => (n.attributes?.class || "").includes("active") && textOf(n).includes("Codex"),
+      lockedSwitchRoot,
+      (n) => n.attributes?.["aria-selected"] === "true" || n.attributes?.["aria-selected"] === true,
     ),
     false,
   );

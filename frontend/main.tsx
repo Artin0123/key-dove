@@ -80,14 +80,12 @@ export function App() {
     } catch { }
   };
 
-  const isSharedTab = activeTab === "proxy" || activeTab === "logs";
-  const isApiOnlyTab = activeTab === "deadkeys";
-  const switchDisabled = isSharedTab || isApiOnlyTab;
-  const switchDisplayMode: SourceMode | null = isSharedTab
+  const isSwitchLockedTab =
+    activeTab === "deadkeys" || activeTab === "proxy" || activeTab === "logs";
+  const switchDisabled = isSwitchLockedTab;
+  const switchDisplayMode: SourceMode | null = isSwitchLockedTab
     ? null
-    : isApiOnlyTab
-      ? "apikey"
-      : sourceMode;
+    : sourceMode;
 
   const handleSourceModeChange = (next: SourceMode) => {
     if (switchDisabled) return;
@@ -479,8 +477,7 @@ export function App() {
               type="button"
               class={`tab-btn ${activeTab === "deadkeys" ? "active" : ""}`}
               data-tab="deadkeys"
-              disabled={isCodexMode}
-              onClick={() => !isCodexMode && handleTabChange("deadkeys")}
+              onClick={() => handleTabChange("deadkeys")}
             >
               失效密钥
             </button>
