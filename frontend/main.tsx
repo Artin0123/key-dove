@@ -442,7 +442,7 @@ export function App() {
         </button>
         <div
           id="topbar-menu-backdrop"
-          class={`topbar-menu-backdrop hidden-desktop ${mobileMenuOpen ? "active" : ""}`}
+          class={`topbar-menu-backdrop hidden-desktop ${mobileMenuOpen ? "open" : ""}`}
           onClick={() => setMobileMenuOpen(false)}
         />
         <div id="topbar-menu" class={`topbar-menu ${mobileMenuOpen ? "open" : ""}`}>

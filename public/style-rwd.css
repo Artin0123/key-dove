@@ -1,25 +1,8 @@
 /* Split from the original style.css; loaded in original order (after style.css). */
 /* ── RWD ───────────────────────────────────────────────────────────────── */
-@media (max-width: 640px) {
-    :root {
-        --text-base: 15px;
-    }
-
-    .workspace {
-        padding: 1.25rem 1rem;
-        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
-    }
-
-    .topbar {
-        padding: 0.75rem 1rem;
-        padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
-        gap: 0.5rem;
-    }
-
-    .topbar h1 {
-        font-size: 1rem;
-    }
-
+/* Tablet & mobile: switch the topbar navigation into the right-hand slide-over
+   drawer once the 5 tabs + mode switcher + actions no longer fit cleanly inline. */
+@media (max-width: 1024px) {
     .mobile-menu-btn {
         display: block;
     }
@@ -39,7 +22,8 @@
         transition: opacity 0.3s;
     }
 
-    .topbar-menu-backdrop.open {
+    .topbar-menu-backdrop.open,
+    .topbar-menu-backdrop.active {
         opacity: 1;
         pointer-events: auto;
     }
@@ -60,6 +44,7 @@
         align-items: stretch;
         gap: 1.5rem;
         padding: 1.5rem 1.25rem;
+        padding-top: calc(1.5rem + env(safe-area-inset-top, 0px));
         padding-bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
         overflow-y: auto;
         transform: translateX(100%);
@@ -90,6 +75,40 @@
         padding-top: 1.5rem;
     }
 
+    .tabs {
+        flex-direction: column;
+        gap: 0.5rem;
+        padding: 0;
+    }
+
+    .tab-btn {
+        padding: 0.75rem 1rem;
+        font-size: var(--text-sm);
+        border-radius: var(--radius-sm);
+        text-align: left;
+    }
+}
+
+@media (max-width: 640px) {
+    :root {
+        --text-base: 15px;
+    }
+
+    .workspace {
+        padding: 1.25rem 1rem;
+        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+    }
+
+    .topbar {
+        padding: 0.75rem 1rem;
+        padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
+        gap: 0.5rem;
+    }
+
+    .topbar h1 {
+        font-size: 1rem;
+    }
+
     .btn {
         padding: 0.55rem 1rem;
     }
@@ -110,19 +129,6 @@
 
     .btn.btn-danger-icon {
         padding: 0;
-    }
-
-    .tabs {
-        flex-direction: column;
-        gap: 0.5rem;
-        padding: 0;
-    }
-
-    .tab-btn {
-        padding: 0.75rem 1rem;
-        font-size: var(--text-sm);
-        border-radius: var(--radius-sm);
-        text-align: left;
     }
 
     .panel-head {
@@ -291,23 +297,35 @@
         padding: 0.5rem 0.65rem;
     }
 
-    /* Modals: generous padding to avoid keyboard & browser chrome occlusion */
+    /* Modals: generous padding & safe-area bounds to avoid notch / nav bar / keyboard occlusion */
+    dialog.native-dialog,
+    dialog.native-dialog.modal-panel--wide {
+        width: calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+        max-height: calc(100dvh - 3rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+    }
+
     .modal-panel,
     .modal-panel--wide {
         width: 100%;
         border-radius: var(--radius);
         align-self: center;
-        max-height: calc(100dvh - 4rem);
+        max-height: calc(100dvh - 4rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
     }
 
     .modal-overlay {
         align-items: center;
         justify-content: center;
         padding: 2rem 1rem;
+        padding-top: calc(2rem + env(safe-area-inset-top, 0px));
         padding-bottom: calc(2rem + env(safe-area-inset-bottom, 0px));
     }
 
-    .modal-body {
+    .modal-header {
+        padding: 1rem 1.25rem;
+    }
+
+    .modal-body,
+    .modal-panel--wide .modal-body {
         padding: 1.25rem;
     }
 
@@ -326,7 +344,6 @@
 
     .modal-footer {
         padding: 0.85rem 1.25rem;
-        padding-bottom: calc(0.85rem + env(safe-area-inset-bottom, 0px));
     }
 
     /* Auth card */

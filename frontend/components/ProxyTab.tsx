@@ -6,6 +6,7 @@ import {
   proxyTimeTitle,
   formatProxyTestDuration,
   formatProxyTestError,
+  providerFormatLabel,
   resolvePlainKeyByMask,
 } from "../../shared/utils";
 import {
@@ -749,7 +750,7 @@ export function ProxyTab({
 
   const providerOptions = allProviders.map((p) => ({
     value: p.fp,
-    label: p.alias || p.provider_type,
+    label: providerFormatLabel(p) || p.alias || p.provider_type,
   }));
 
   const modelOptions = models.map((m) => ({

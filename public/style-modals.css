@@ -2,7 +2,7 @@
 /* ── Native Dialog ──────────────────────────────────────────────────────── */
 dialog.native-dialog {
     position: fixed;
-    inset: 0;
+    inset: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
     margin: auto;
     padding: 0;
     border: 1px solid var(--border);
@@ -10,8 +10,8 @@ dialog.native-dialog {
     background: var(--bg-2);
     color: var(--text);
     box-shadow: var(--shadow);
-    width: min(540px, calc(100vw - 2rem));
-    max-height: 90vh;
+    width: min(540px, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+    max-height: min(90dvh, calc(100dvh - 2.5rem - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)));
     outline: none;
     z-index: 50;
 }

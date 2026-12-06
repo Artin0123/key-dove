@@ -6,7 +6,7 @@ Cloudflare Pages（管理界面、API 与转发网关）+ GitHub Actions（每�
 
 完整项目架构与整体流程见 [docs/architecture.md](./docs/architecture.md)；设计决策、取舍与实作注意事项见 `docs/decision-*.md`。
 
-<a href="https://freeimage.host/"><img src="https://iili.io/oojOhiJ.png" alt="oojOhiJ.png" border="0" /></a>
+<img src="https://iili.io/oxzL4El.png" alt="key hub.pages.dev " border="0">
 
 ---
 
