@@ -79,6 +79,7 @@ def hub_call(method, path, body=None, allow_http_error=False):
             "Authorization": f"Bearer {PASSWORD}",
             "Content-Type": "application/json",
             "Accept": "application/json",
+            "User-Agent": CODEX_USER_AGENT,
         },
     )
     try:
@@ -116,7 +117,9 @@ def refresh_via_hub(account_id, force=False):
     )
     if res.get("ok"):
         return res.get("account") or {}
-    error = str(res.get("error") or "refresh failed")
+    error = str(
+        res.get("error") or res.get("detail") or res.get("title") or "refresh failed"
+    )
     if res.get("code") == "REFRESH_INVALID" or "refresh_invalid" in error:
         raise UpstreamError("refresh_invalid", error, 401)
     raise UpstreamError("refresh_failed", error)
@@ -460,7 +463,8 @@ def main():
         print("KV 模式未启用 Codex 功能，跳过。")
         return 0
     if not sync.get("ok"):
-        print(f"读取 /api/codex/sync 失败: {sync.get('error')}", file=sys.stderr)
+        detail = sync.get("error") or sync.get("detail") or sync.get("title") or sync
+        print(f"读取 /api/codex/sync 失败: {detail}", file=sys.stderr)
         return 1
     accounts = sync.get("accounts") or []
     if not accounts:
