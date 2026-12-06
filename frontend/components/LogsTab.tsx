@@ -324,12 +324,12 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--key">
-          <span class="field-label">Key 搜寻</span>
+          <span class="field-label">密钥或账号</span>
           <input
             type="search"
             id="logs-f-key"
             class="input-text input-mono"
-            placeholder="sk-..."
+            placeholder="sk-... / email"
             value={filterKey}
             onInput={(e) => setFilterKey((e.target as HTMLInputElement).value)}
           />
@@ -377,7 +377,7 @@ export function LogsTab({
                     模型
                   </th>
                   <th class="logs-key-col" scope="col">
-                    {filterAlias === "codex" ? "账号" : "密钥"}
+                    密钥或账号
                   </th>
                   <th class="logs-latency-col" scope="col">
                     耗时
@@ -614,7 +614,7 @@ export function LogsTab({
                     </span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">供应商 / 格式</span>
+                    <span class="logdetail-meta-label">供应商 (格式)</span>
                     <span class="logdetail-meta-val">{providerLabel}</span>
                   </div>
                   <div class="logdetail-meta-item">
