@@ -82,6 +82,8 @@ export const postSettingsBodySchema = z.object({
   proxy_password: z.string().optional(),
   proxy_fail_threshold: z.union([z.number(), z.string()]).optional(),
   proxy_max_retries: z.union([z.number(), z.string()]).optional(),
+  codex_local_port: z.union([z.number(), z.string()]).optional(),
+  codex_test_model: z.string().optional(),
   version: z.number().optional(),
 });
 
@@ -102,12 +104,24 @@ export const codexRefreshSchema = z.object({
   force: z.boolean().optional(),
 });
 
+export const codexProxyDisableSchema = z.object({
+  id: z.string().min(1, "Missing id"),
+});
+
+export const codexProxyRecoverSchema = z.union([
+  z.object({ all: z.literal(true) }),
+  z.object({ id: z.string().min(1, "Missing id") }),
+]);
+
 export const codexStatusUpdateSchema = z.object({
   id: z.string().min(1, "Missing id"),
   usage: z.any().optional(),
   usage_error: z.string().nullable().optional(),
   last_run: z.any().optional(),
-  enabled: z.boolean().optional(),
+  proxy_disabled: z.boolean().optional(),
+  fail_count: z.number().int().min(0).optional(),
+  last_used_at: z.number().int().min(0).optional(),
+  recover_if_ok: z.boolean().optional(),
 });
 
 export const codexStatusSchema = z.object({

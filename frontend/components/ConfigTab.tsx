@@ -15,6 +15,8 @@ export interface ConfigTabProps {
   isCodexMode?: boolean;
   codexAccounts?: CodexAccount[];
   codexLoaded?: boolean;
+  codexTestModel?: string;
+  onSaveCodexTestModel?: (model: string) => Promise<any>;
   onReloadCodex?: () => Promise<void> | void;
   onToast?: typeof showProxyToast;
 }
@@ -29,6 +31,8 @@ export function ConfigTab({
   isCodexMode = false,
   codexAccounts = [],
   codexLoaded = false,
+  codexTestModel,
+  onSaveCodexTestModel,
   onReloadCodex = () => {},
   onToast,
 }: ConfigTabProps) {
@@ -63,6 +67,8 @@ export function ConfigTab({
         <CodexSourcesView
           accounts={codexAccounts}
           loaded={codexLoaded}
+          testModel={codexTestModel}
+          onSaveTestModel={onSaveCodexTestModel}
           onReload={onReloadCodex}
           onToast={onToast}
         />

@@ -1,7 +1,5 @@
 import { useState, useEffect } from "preact/hooks";
-import { api } from "../api";
 import { Dialog } from "./Dialog";
-import { CustomSelect } from "./CustomSelect";
 import { Tooltip } from "./Tooltip";
 import { CopyButton } from "./CopyButton";
 import { EYE_SVG, EYE_OFF_SVG } from "./Icons";
@@ -28,7 +26,6 @@ export function SettingsDialog({
   const [showPassword, setShowPassword] = useState(false);
   const [failThreshold, setFailThreshold] = useState("3");
   const [maxRetries, setMaxRetries] = useState("3");
-  const [codexManualMode, setCodexManualMode] = useState<"usage" | "hi">("usage");
   const [isTestingDiscord, setIsTestingDiscord] = useState(false);
   const [discordBtnText, setDiscordBtnText] = useState("测试");
   const [error, setError] = useState<string | null>(null);
@@ -43,17 +40,7 @@ export function SettingsDialog({
     }
     setError(null);
     setDiscordBtnText("测试");
-    if (!isOpen || isKvMode) return;
-    let cancelled = false;
-    api.getCodexConfig().then((res) => {
-      if (!cancelled && res?.ok && res.config) {
-        setCodexManualMode(res.config.manual_mode === "hi" ? "hi" : "usage");
-      }
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [settings, isOpen, isKvMode]);
+  }, [settings, isOpen]);
 
   const handleTestDiscord = async () => {
     const url = discordUrl.trim();
@@ -102,7 +89,7 @@ export function SettingsDialog({
         return;
       }
       if (Number.isNaN(retriesNum) || retriesNum < 0 || retriesNum > 10) {
-        setError("最多重试次数必须介于 0 到 10 之间");
+        setError("API Key 最多重试次数必须介于 0 到 10 之间");
         return;
       }
 
@@ -113,15 +100,6 @@ export function SettingsDialog({
 
     try {
       await onSave(patch);
-      if (!isKvMode) {
-        const codexRes = await api.saveCodexConfig({
-          manual_mode: codexManualMode,
-        });
-        if (codexRes && codexRes.error && codexRes.error !== "Unauthorized") {
-          setError(codexRes.error);
-          return;
-        }
-      }
       onClose();
     } catch (err: any) {
       setError(err?.message || "保存失败");
@@ -262,7 +240,7 @@ export function SettingsDialog({
           </label>
 
           <label class="field">
-            <span class="field-label">最多重试次数</span>
+            <span class="field-label">API Key 最多重试次数</span>
             <input
               type="number"
               id="set-proxy-max-retries"
@@ -276,19 +254,6 @@ export function SettingsDialog({
             />
           </label>
         </div>
-
-        <label class="field">
-          <span class="field-label">Codex 手动巡检模式</span>
-          <CustomSelect
-            id="set-codex-manual-mode"
-            value={codexManualMode}
-            options={[
-              { value: "usage", label: "仅查额度" },
-              { value: "hi", label: "查额度＋送 hi" },
-            ]}
-            onChange={(v) => setCodexManualMode(v === "hi" ? "hi" : "usage")}
-          />
-        </label>
       </div>
     </Dialog>
   );

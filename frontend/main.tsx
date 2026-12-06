@@ -80,11 +80,18 @@ export function App() {
     } catch { }
   };
 
+  const isSharedTab = activeTab === "proxy" || activeTab === "logs";
+  const isApiOnlyTab = activeTab === "deadkeys";
+  const switchDisabled = isSharedTab || isApiOnlyTab;
+  const switchDisplayMode: SourceMode | null = isSharedTab
+    ? null
+    : isApiOnlyTab
+      ? "apikey"
+      : sourceMode;
+
   const handleSourceModeChange = (next: SourceMode) => {
+    if (switchDisabled) return;
     setSourceMode(next);
-    if (next === "codex" && (activeTab === "deadkeys" || activeTab === "proxy")) {
-      setActiveTab("config");
-    }
     if (next === "codex" && !isKvMode && !codexLoaded) {
       loadCodexAccounts();
     }
@@ -220,6 +227,7 @@ export function App() {
         setDeadKeys(res.dead_keys);
       }
     } else if (tab === "proxy" && !isKvMode) {
+      loadCodexAccounts();
       const res = await api.getProxyState();
       if (seq === reqSeqRef.current && res?.ok && Array.isArray(res.providers)) {
         setProxyProviders(res.providers);
@@ -481,10 +489,9 @@ export function App() {
                 type="button"
                 class={`tab-btn ${activeTab === "proxy" ? "active" : ""}`}
                 data-tab="proxy"
-                disabled={isCodexMode}
-                onClick={() => !isCodexMode && handleTabChange("proxy")}
+                onClick={() => handleTabChange("proxy")}
               >
-                轮询转发
+                代理转发
               </button>
             )}
             {!isKvMode && (
@@ -501,7 +508,8 @@ export function App() {
           <div class="topbar-actions">
             {!isKvMode && (
               <CodexModeSwitch
-                mode={sourceMode}
+                mode={switchDisplayMode}
+                disabled={switchDisabled}
                 onChange={handleSourceModeChange}
               />
             )}
@@ -555,6 +563,10 @@ export function App() {
               isCodexMode={isCodexMode}
               codexAccounts={codexAccounts}
               codexLoaded={codexLoaded}
+              codexTestModel={settings?.codex_test_model || "gpt-6-luna"}
+              onSaveCodexTestModel={(model) =>
+                handleSaveSettings({ codex_test_model: model })
+              }
               onReloadCodex={loadCodexAccounts}
               onToast={showToast}
             />
@@ -590,12 +602,36 @@ export function App() {
             <ProxyTab
               providers={proxyProviders}
               configuredProviders={providers}
+              codexAccounts={codexAccounts}
+              codexLocalPort={settings?.codex_local_port ?? 8787}
+              onSaveCodexLocalPort={(port) =>
+                handleSaveSettings({ codex_local_port: port })
+              }
+              isCodexMode={isCodexMode}
               proxyEnabled={proxyEnabled}
               proxyMessage={proxyMessage}
               onPollState={pollProxyState}
               onSaveTestModel={api.saveProxyTestModel}
               onToast={showToast}
               onDismissToast={dismissToast}
+              onDisableCodexAccount={async (id) => {
+                const res = await api.codexProxyDisable(id);
+                if (res?.error && res.error !== "Unauthorized") {
+                  showToast(res.error, { type: "fail" });
+                } else {
+                  await loadCodexAccounts();
+                }
+              }}
+              onRecoverCodexAccount={async (id, all) => {
+                const res = await api.codexProxyRecover(
+                  all ? { all: true } : { id: id || "" },
+                );
+                if (res?.error && res.error !== "Unauthorized") {
+                  showToast(res.error, { type: "fail" });
+                } else {
+                  await loadCodexAccounts();
+                }
+              }}
               onTestKey={async (fp, id, model, deferWrite, signal) => {
                 const res = await api.testProxyKey(fp, id, model, deferWrite, signal);
                 if (!deferWrite && !signal?.aborted) loadTabData("proxy");
@@ -622,6 +658,7 @@ export function App() {
               logs={proxyLogs}
               total={logsTotal}
               providers={settings?.providers || []}
+              hasEnabledCodex={codexAccounts.some((a) => a.enabled)}
               onRefresh={(params) =>
                 api.getProxyLogs(params).then((r) => {
                   setProxyLogs(r.logs || []);

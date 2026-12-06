@@ -1,7 +1,10 @@
 import { providerFingerprint } from "./utils";
+import { DEFAULT_HI_MODEL } from "./codex";
 
 export const SETTINGS_KEY = "app_settings";
 export const PROXY_TEST_MODELS_KEY = "proxy_test_models";
+
+export const DEFAULT_CODEX_TEST_MODEL = DEFAULT_HI_MODEL;
 
 export const DEFAULT_SETTINGS = {
   providers: [],
@@ -10,6 +13,8 @@ export const DEFAULT_SETTINGS = {
   proxy_password: "",
   proxy_fail_threshold: 3,
   proxy_max_retries: 3,
+  codex_local_port: 8787,
+  codex_test_model: DEFAULT_CODEX_TEST_MODEL,
   version: 0,
 };
 
@@ -19,6 +24,7 @@ export const D1_IN_CHUNK_SIZE = 90;
 export const PROXY_INT_LIMITS: Record<string, { min: number; max: number | null; fallback: number }> = {
   proxy_fail_threshold: { min: 1, max: null, fallback: 3 },
   proxy_max_retries: { min: 0, max: 3, fallback: 3 },
+  codex_local_port: { min: 1, max: 65535, fallback: 8787 },
 };
 
 export function isHttpUrl(rawUrl: string): boolean {
@@ -162,6 +168,14 @@ export function withSettingsDefaults(raw: any): any {
       s.proxy_max_retries,
       PROXY_INT_LIMITS.proxy_max_retries,
     ),
+    codex_local_port: clampOrDefaultInt(
+      s.codex_local_port,
+      PROXY_INT_LIMITS.codex_local_port,
+    ),
+    codex_test_model:
+      typeof s.codex_test_model === "string" && s.codex_test_model.trim()
+        ? s.codex_test_model.trim()
+        : DEFAULT_CODEX_TEST_MODEL,
   };
 }
 
@@ -335,6 +349,8 @@ export function validateProviderModels(providers: any[]): string | null {
   return null;
 }
 
+export const RESERVED_PROXY_ALIASES = new Set(["codex"]);
+
 export function validateProviderAliases(providers: any[]): string | null {
   const seen = new Set<string>();
   for (let i = 0; i < providers.length; i++) {
@@ -347,6 +363,9 @@ export function validateProviderAliases(providers: any[]): string | null {
     }
     if (!PROXY_ALIAS_RE.test(alias)) {
       return `providers[${i}].alias "${alias}" 格式不正确：只能用小写英文、数字与连字号，且不超过 64 个字元`;
+    }
+    if (RESERVED_PROXY_ALIASES.has(alias)) {
+      return `providers[${i}].alias "${alias}" 为系统保留别名，不能使用`;
     }
     if (seen.has(alias)) {
       return `providers[${i}].alias "${alias}" 与其他服务商重复`;

@@ -1,4 +1,4 @@
-import type { AppSettings, ProxyLogRecord, DeadKeyRecord, CodexAccount, CodexConfig } from "../shared/types";
+import type { AppSettings, ProxyLogRecord, DeadKeyRecord, CodexAccount } from "../shared/types";
 
 export interface ApiResponse<T = any> {
   ok?: boolean;
@@ -93,11 +93,6 @@ export async function apiRequest<T = any>(
         if (!Array.isArray(mock.codex_accounts)) {
           mock.codex_accounts = (mock as any).codex_accounts || [];
         }
-        if (!mock.codex_config) {
-          mock.codex_config = (mock as any).codex_config || {
-            manual_mode: "usage",
-          };
-        }
         let body: any = {};
         if (options.body) {
           try {
@@ -116,9 +111,47 @@ export async function apiRequest<T = any>(
           mock.codex_accounts = accounts.filter((a) => !(body.ids || []).includes(a.id));
           return { ok: true } as any;
         }
+        if (path.startsWith("/api/codex/proxy/disable")) {
+          const a = accounts.find((x) => x.id === body.id);
+          if (!a) return { error: "Not Found" } as any;
+          a.proxy_disabled = true;
+          a.updated_at = Date.now();
+          return { ok: true, account: a } as any;
+        }
+        if (path.startsWith("/api/codex/proxy/recover")) {
+          if (body.all === true) {
+            const ids: string[] = [];
+            for (const a of accounts) {
+              if (a.enabled && a.proxy_disabled) {
+                a.proxy_disabled = false;
+                a.fail_count = 0;
+                a.updated_at = Date.now();
+                ids.push(a.id);
+              }
+            }
+            return { ok: true, recovered: ids.length, ids } as any;
+          }
+          const a = accounts.find((x) => x.id === body.id);
+          if (!a) return { error: "Not Found" } as any;
+          a.proxy_disabled = false;
+          a.fail_count = 0;
+          a.updated_at = Date.now();
+          return { ok: true, account: a } as any;
+        }
         if (path.startsWith("/api/codex/accounts/oauth")) {
           const id = `mock-codex-${accounts.length + 1}`;
-          accounts.push({ id, ...body, enabled: true, usage: null, usage_error: null, last_run: null, updated_at: Date.now() });
+          accounts.push({
+            id,
+            ...body,
+            enabled: true,
+            proxy_disabled: false,
+            fail_count: 0,
+            last_used_at: 0,
+            usage: null,
+            usage_error: null,
+            last_run: null,
+            updated_at: Date.now(),
+          });
           return { ok: true, id } as any;
         }
         if (path.startsWith("/api/codex/accounts")) {
@@ -139,6 +172,9 @@ export async function apiRequest<T = any>(
               plan_type: item.plan_type || "",
               expires_at: item.expires_at || 0,
               enabled: true,
+              proxy_disabled: false,
+              fail_count: 0,
+              last_used_at: 0,
               usage: null,
               usage_error: null,
               last_run: null,
@@ -161,12 +197,6 @@ export async function apiRequest<T = any>(
           }));
           return (cpa.length === 1 ? cpa[0] : cpa) as any;
         }
-        if (path.startsWith("/api/codex/config")) {
-          if (options.method === "PUT") {
-            mock.codex_config = { ...mock.codex_config, ...body };
-          }
-          return { ok: true, config: mock.codex_config } as any;
-        }
         if (path.startsWith("/api/codex/sync")) {
           return {
             ok: true,
@@ -178,10 +208,7 @@ export async function apiRequest<T = any>(
                 access_token: "mock-access-token",
                 refresh_token: "mock-refresh-token",
               })),
-            config: {
-              ...mock.codex_config,
-              discord_webhook_url: mock.settings?.discord_webhook_url || "",
-            },
+            test_model: mock.settings?.codex_test_model || "gpt-6-luna",
           } as any;
         }
         if (path.startsWith("/api/codex/status")) {
@@ -191,7 +218,14 @@ export async function apiRequest<T = any>(
             if ("usage" in u) a.usage = u.usage;
             if ("usage_error" in u) a.usage_error = u.usage_error;
             if ("last_run" in u) a.last_run = u.last_run;
-            if ("disabled" in u) a.disabled = u.disabled;
+            if (u.recover_if_ok === true && u.proxy_disabled !== true) {
+              a.proxy_disabled = false;
+              a.fail_count = 0;
+            } else {
+              if ("proxy_disabled" in u) a.proxy_disabled = u.proxy_disabled;
+              if ("fail_count" in u) a.fail_count = u.fail_count;
+            }
+            if ("last_used_at" in u) a.last_used_at = u.last_used_at;
           }
           return { ok: true } as any;
         }
@@ -542,11 +576,17 @@ export const api = {
       },
     ),
   codexExport: () => apiRequest("/api/codex/export"),
-  getCodexConfig: () =>
-    apiRequest<{ ok: boolean; config: CodexConfig }>("/api/codex/config"),
-  saveCodexConfig: (config: CodexConfig) =>
-    apiRequest<{ ok: boolean; config: CodexConfig }>("/api/codex/config", {
-      method: "PUT",
-      body: JSON.stringify(config),
+  codexProxyDisable: (id: string) =>
+    apiRequest<{ ok: boolean; account: CodexAccount }>("/api/codex/proxy/disable", {
+      method: "POST",
+      body: JSON.stringify({ id }),
     }),
+  codexProxyRecover: (body: { id: string } | { all: true }) =>
+    apiRequest<{ ok: boolean; recovered?: number; ids?: string[]; account?: CodexAccount }>(
+      "/api/codex/proxy/recover",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 };

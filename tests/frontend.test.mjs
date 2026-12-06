@@ -381,7 +381,10 @@ test("dead keys host menu uses Name - Format, date filters stay empty, proxy sum
   assert.match(providerColCss[1], /\bflex:\s*0 0 17\.1rem;/);
 
   const proxyTabSrc = readFrontend("components/ProxyTab.tsx");
-  assert.match(proxyTabSrc, /密钥自动轮用，连续失败达门槛后禁用。/);
+  assert.match(
+    proxyTabSrc,
+    /密钥自动轮用，连续失败达门槛后禁用；Codex 账号按额度切换，耗尽或连败达门槛后禁用。/,
+  );
   assert.match(proxyTabSrc, /测试模型/);
 });
 
@@ -1330,6 +1333,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
   );
   const srcText = textOf(srcRoot);
   assert.ok(srcText.includes("ok@example.com"));
+  assert.ok(srcText.includes("测试模型"));
   assert.ok(srcText.includes("全部导出"));
   assert.ok(srcText.includes("导入账号"));
   assert.ok(srcText.includes("到期"));
@@ -1351,4 +1355,200 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
   assert.ok(resText.includes("200"));
   assert.ok(resText.includes("429"));
   assert.ok(resText.includes("Too Many Requests"));
+});
+
+test("ProxyTab exposes codex supplier only with enabled accounts, shows local proxy URL, and SettingsDialog removes manual mode", () => {
+  const codexAccounts = [
+    {
+      id: "c1",
+      email: "active@example.com",
+      account_id: "acct-1",
+      plan_type: "plus",
+      expires_at: Date.now() + 3_600_000,
+      enabled: true,
+      proxy_disabled: false,
+      fail_count: 0,
+      last_used_at: 0,
+      usage: null,
+      usage_error: null,
+      last_run: null,
+      updated_at: Date.now(),
+    },
+    {
+      id: "c2",
+      email: "paused@example.com",
+      account_id: "acct-2",
+      plan_type: "pro",
+      expires_at: Date.now() + 3_600_000,
+      enabled: true,
+      proxy_disabled: true,
+      fail_count: 1,
+      last_used_at: 0,
+      usage: null,
+      usage_error: null,
+      last_run: null,
+      updated_at: Date.now(),
+    },
+    {
+      id: "c3",
+      email: "source-off@example.com",
+      account_id: "acct-3",
+      plan_type: "free",
+      expires_at: Date.now() + 3_600_000,
+      enabled: false,
+      proxy_disabled: false,
+      fail_count: 0,
+      last_used_at: 0,
+      usage: null,
+      usage_error: null,
+      last_run: null,
+      updated_at: Date.now(),
+    },
+  ];
+
+  const apiKeyProviders = [
+    {
+      fp: "fp-api",
+      alias: "dashscope",
+      provider_type: "openai",
+      api_base: "https://dashscope.aliyuncs.com/compatible-mode",
+      enabled: true,
+      models: ["qwen-max"],
+      keys: [],
+    },
+  ];
+
+  // 跨模式统一供应商清单：只要有启用中的 Codex 账号，codex 固定排在第一位且不因模式切换跳动
+  const root = createMockElement("div");
+  render(
+    h(components.ProxyTab, {
+      providers: apiKeyProviders,
+      codexAccounts,
+      codexLocalPort: 9876,
+      isCodexMode: false,
+      onTestKey: async () => ({}),
+    }),
+    root,
+  );
+  const txt = textOf(root).replace(/\s+/g, " ");
+  assert.ok(txt.includes("代理转发"));
+  assert.ok(txt.includes("Codex 账号按额度切换"));
+  assert.ok(txt.includes("供应商"));
+  assert.ok(txt.includes("http://127.0.0.1:9876/v1/responses"));
+  assert.ok(txt.includes("active@example.com"));
+  assert.ok(txt.includes("paused@example.com"));
+  assert.ok(!txt.includes("source-off@example.com"), "source-disabled account must not appear in proxy pool");
+  assert.ok(txt.includes("账号状态"));
+  assert.ok(txt.includes("本地端口"));
+  assert.ok(txt.includes("恢复所有账号"));
+  assert.ok(!txt.includes("测试有效密钥"));
+  assert.ok(!txt.includes("测试模型"));
+  const hasNode = (node, pred) => {
+    if (!node || typeof node !== "object") return false;
+    if (pred(node)) return true;
+    return (node.childNodes || []).some((c) => hasNode(c, pred));
+  };
+  assert.equal(hasNode(root, (n) => n.attributes?.["data-proxy-test"] !== undefined), false);
+  // Codex 卡片内不渲染复制按钮（仅工具列转发地址有复制按钮）
+  assert.equal(
+    hasNode(
+      root,
+      (n) =>
+        (n.attributes?.class || "").includes("proxy-key-card-head") &&
+        hasNode(n, (c) => (c.attributes?.class || "").includes("copy-btn")),
+    ),
+    false,
+  );
+
+  // 无启用 Codex 账号且无 API Key 供应商时渲染空状态
+  const emptyRoot = createMockElement("div");
+  render(
+    h(components.ProxyTab, {
+      providers: [],
+      codexAccounts: [codexAccounts[2]],
+      isCodexMode: true,
+      onTestKey: async () => ({}),
+    }),
+    emptyRoot,
+  );
+  assert.ok(textOf(emptyRoot).includes("尚未添加已设定转发别名的服务商"));
+
+  // SettingsDialog renames max retries and keeps Codex port & manual mode out of SettingsDialog
+  const settingsSrc = readFrontend("components/SettingsDialog.tsx");
+  assert.match(settingsSrc, /API Key 最多重试次数/);
+  assert.doesNotMatch(settingsSrc, /Codex 本地端口/);
+  assert.doesNotMatch(settingsSrc, /Codex 手动巡检模式/);
+
+  // EditorDialog rejects reserved alias "codex"
+  const editorSrc = readFrontend("components/EditorDialog.tsx");
+  assert.match(editorSrc, /trimmedAlias === "codex"/);
+
+  // CodexModeSwitch: shared tabs leave neither selected + disabled; deadkeys locks API Key + disabled
+  const sharedSwitchRoot = createMockElement("div");
+  render(
+    h(components.CodexModeSwitch, {
+      mode: null,
+      disabled: true,
+      onChange: () => {
+        throw new Error("must not fire when disabled");
+      },
+    }),
+    sharedSwitchRoot,
+  );
+  assert.equal(
+    hasNode(sharedSwitchRoot, (n) => (n.attributes?.class || "").includes("codex-mode-switch--disabled")),
+    true,
+  );
+  assert.equal(
+    hasNode(sharedSwitchRoot, (n) => (n.attributes?.class || "").includes("active")),
+    false,
+  );
+
+  const apiOnlySwitchRoot = createMockElement("div");
+  render(
+    h(components.CodexModeSwitch, {
+      mode: "apikey",
+      disabled: true,
+      onChange: () => {},
+    }),
+    apiOnlySwitchRoot,
+  );
+  assert.equal(
+    hasNode(apiOnlySwitchRoot, (n) => (n.attributes?.class || "").includes("codex-mode-switch--disabled")),
+    true,
+  );
+  assert.equal(
+    hasNode(
+      apiOnlySwitchRoot,
+      (n) => (n.attributes?.class || "").includes("active") && textOf(n).includes("API Key"),
+    ),
+    true,
+  );
+  assert.equal(
+    hasNode(
+      apiOnlySwitchRoot,
+      (n) => (n.attributes?.class || "").includes("active") && textOf(n).includes("Codex"),
+    ),
+    false,
+  );
+
+  // LogsTab pins "codex" right below "全部" (before alphabetically earlier aliases like "alpha")
+  const logsRoot = createMockElement("div");
+  render(
+    h(components.LogsTab, {
+      logs: [],
+      total: 0,
+      providers: [
+        { alias: "alpha", provider_type: "openai", api_base: "https://a.example.com", keys: "", models: "" },
+        { alias: "zeta", provider_type: "anthropic", api_base: "https://z.example.com", keys: "", models: "" },
+      ],
+      hasEnabledCodex: true,
+      onRefresh: () => {},
+    }),
+    logsRoot,
+  );
+  const logsSrc = readFrontend("components/LogsTab.tsx");
+  assert.match(logsSrc, /if \(a === "codex" && b !== "codex"\) return -1;/);
+  assert.match(logsSrc, /if \(rawAlias === "codex"\) return "codex";/);
+  assert.ok(textOf(logsRoot).includes("全部"));
 });

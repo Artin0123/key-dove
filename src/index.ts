@@ -27,8 +27,8 @@ import {
   handleCodexDeleteAccounts,
   handleCodexImport,
   handleCodexExport,
-  handleGetCodexConfig,
-  handlePutCodexConfig,
+  handleCodexProxyDisable,
+  handleCodexProxyRecover,
   handleGetCodexSync,
   handleCodexRefresh,
   handleCodexOauth,
@@ -161,11 +161,11 @@ app.post("/api/codex/import", (c) => handleCodexImport(c.req.raw, c.env));
 app.get("/api/codex/export", (c) =>
   handleCodexExport(c.req.raw, c.env),
 );
-app.get("/api/codex/config", (c) =>
-  handleGetCodexConfig(c.req.raw, c.env),
+app.post("/api/codex/proxy/disable", (c) =>
+  handleCodexProxyDisable(c.req.raw, c.env),
 );
-app.put("/api/codex/config", (c) =>
-  handlePutCodexConfig(c.req.raw, c.env),
+app.post("/api/codex/proxy/recover", (c) =>
+  handleCodexProxyRecover(c.req.raw, c.env),
 );
 app.get("/api/codex/sync", (c) => handleGetCodexSync(c.req.raw, c.env));
 app.post("/api/codex/status", (c) => handleCodexStatus(c.req.raw, c.env));

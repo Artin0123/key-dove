@@ -1,4 +1,4 @@
-name: API Key Test
+name: Key Hub Check
 
 on:
   workflow_dispatch:
@@ -28,7 +28,28 @@ jobs:
       - name: Install dependencies
         run: pip install aiohttp
 
-      - name: Run tester
+      - name: Mark run status
+        env:
+          PAGES_URL: ${{ secrets.PAGES_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: |
+          BASE="${PAGES_URL%/}"
+          curl -sf -X POST \
+            -H "Authorization: Bearer $ADMIN_PASSWORD" \
+            "$BASE/api/run-status" \
+            >/dev/null || echo "Mark run status failed (non-fatal)"
+
+      - name: Run Codex check
+        id: codex
+        continue-on-error: true
+        env:
+          PAGES_URL: ${{ secrets.PAGES_URL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+        run: python -u codex_check.py
+
+      - name: Run API Key tester
+        id: apikey
+        continue-on-error: true
         env:
           PAGES_URL: ${{ secrets.PAGES_URL }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
@@ -45,6 +66,12 @@ jobs:
             -H "Authorization: Bearer $ADMIN_PASSWORD" \
             "$BASE/api/run-status" \
             >/dev/null || echo "Clear run status failed (non-fatal)"
+
+      - name: Verify test steps
+        if: steps.codex.outcome != 'success' || steps.apikey.outcome != 'success'
+        run: |
+          echo "codex=${{ steps.codex.outcome }} apikey=${{ steps.apikey.outcome }}" >&2
+          exit 1
 
       - name: Notify Discord
         if: always()
@@ -69,10 +96,10 @@ jobs:
           STATUS="${{ job.status }}"
           if [ "$STATUS" = "success" ]; then
             ICON="✅"
-            MSG="API Key 测试完成"
+            MSG="测试完成"
           else
             ICON="❌"
-            MSG="API Key 测试失败或被取消"
+            MSG="测试失败或被取消"
           fi
 
           curl -sf -X POST "$WEBHOOK" \

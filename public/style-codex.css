@@ -40,6 +40,20 @@
     color: #fff;
 }
 
+.codex-mode-switch--disabled {
+    opacity: 0.55;
+}
+
+.codex-mode-switch--disabled .codex-mode-btn {
+    cursor: default;
+    pointer-events: none;
+}
+
+.codex-mode-switch--disabled .codex-mode-btn.active {
+    background: rgba(148, 163, 184, 0.32);
+    color: var(--text);
+}
+
 /* Disabled navbar tabs when in Codex mode */
 .tab-btn:disabled {
     opacity: 0.35;
@@ -247,6 +261,11 @@
 
 .codex-muted-dash {
     color: var(--text-muted);
+}
+
+/* Align row-2 port input (4-char label without info icon) with row-1 provider select (3-char label + 17.1rem). */
+.proxy-codex-port-input {
+    width: 16.225rem;
 }
 
 @media (max-width: 640px) {

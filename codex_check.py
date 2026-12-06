@@ -2,19 +2,17 @@
 """Codex 帐号每日巡检（GitHub Actions）。
 
 流程（对齐 gpt-checker/scripts/runner.ts，但 token 刷新统一由 key-hub 云端执行）：
-  GET /api/codex/sync 取启用帐号与设定
+  GET /api/codex/sync 取启用帐号
     → 需要时 POST /api/codex/accounts/:id/refresh 换新 token（云端集中刷新）
     → GET chatgpt.com/backend-api/wham/usage 查额度（401 则强制刷新后重试一次）
-    → 排程模式依窗口是否已开始倒数为条件送 "hi" 保活（SSE 读取终止事件）
-    → POST /api/codex/status 整批写回额度与巡检结果
-    → 仅送 hi 模式发送 Discord 通知（读取 codex 设定的 webhook）
+    → 依窗口是否已开始倒数为条件送极简保活讯息（"only reply 1."，SSE 读取终止事件）
+    → POST /api/codex/status 整批写回额度与巡检结果（成功且仍有可用额度时自动恢复转发禁用态，失败不禁用）
 
-零第三方依赖，仅使用 Python 标准库。环境变量：PAGES_URL / ADMIN_PASSWORD /
-TRIGGER（schedule|manual）/ RUN_URL（可选）。
+Discord 通知由 .github/workflows/main.yml 统一发送。
+零第三方依赖，仅使用 Python 标准库。环境变量：PAGES_URL / ADMIN_PASSWORD。
 """
 
 import json
-import math
 import os
 import sys
 import time
@@ -40,7 +38,7 @@ HUB_TIMEOUT_S = 30
 USAGE_TIMEOUT_S = 25
 HI_TIMEOUT_S = 90
 MAX_STREAM_BYTES = 1024 * 1024
-HI_PROMPT = "only reply hi"
+HI_PROMPT = "only reply 1."
 
 
 class UpstreamError(Exception):
@@ -336,7 +334,14 @@ def needs_refresh(account, now_ms):
         account.get("expires_at") or 0) - now_ms < REFRESH_MARGIN_MS
 
 
-def run_account(account, mode, model):
+def has_available_quota(usage):
+    if not isinstance(usage, dict):
+        return False
+    windows = usage.get("windows") or []
+    return all((w.get("usedPercent") or 0) < 100 for w in windows)
+
+
+def run_account(account, model=DEFAULT_HI_MODEL):
     now_ms = int(time.time() * 1000)
     label = account.get("email") or account.get("account_id") or account["id"]
     result = {
@@ -379,13 +384,10 @@ def run_account(account, mode, model):
             raise
 
     def last_run(status, reason):
-        # last_run 只记录送 hi 流程；仅查额度模式不覆盖
-        if mode != "hi":
-            return {}
         return {
             "last_run": {
                 "at": datetime.now(timezone.utc).isoformat(),
-                "mode": mode,
+                "mode": "hi",
                 "status": status,
                 "reason": reason,
                 "upstream_error": result["upstream_error"],
@@ -399,42 +401,42 @@ def run_account(account, mode, model):
         usage = usage_with_retry()
         result["usage"] = usage
 
-        if mode == "usage":
-            result["status"] = "refreshed"
-            result["reason"] = "已查询额度"
+        w = hi_eligible_window(usage)
+        if not w:
+            result["status"] = "skipped"
+            result["reason"] = (
+                "窗口已开始倒数，不用再送" if usage["windows"]
+                else "没有额度窗口，不用送"
+            )
         else:
-            w = hi_eligible_window(usage)
-            if not w:
-                result["status"] = "skipped"
-                result["reason"] = (
-                    "窗口已开始倒数，不用再送" if usage["windows"]
-                    else "没有额度窗口，不用送"
-                )
-            else:
+            status, upstream_error = send_hi(
+                current["access_token"], current["account_id"], model
+            )
+            if status == 401:
+                refresh(force=True)
                 status, upstream_error = send_hi(
                     current["access_token"], current["account_id"], model
                 )
-                if status == 401:
-                    refresh(force=True)
-                    status, upstream_error = send_hi(
-                        current["access_token"], current["account_id"], model
-                    )
-                result["status"] = "sent"
-                result["upstream_error"] = upstream_error
-                result["reason"] = (
-                    f"窗口 {w['name']}；对方回报错误，仍算送出：{upstream_error}"
-                    if upstream_error else f"窗口 {w['name']}"
-                )
-                time.sleep(3)
-                try:
-                    usage = usage_with_retry()
-                    result["usage"] = usage
-                except (UpstreamError, RuntimeError) as err:
-                    result["anomalies"].append(f"送 hi 后重新查额度失败：{err}")
+            result["status"] = "sent"
+            result["upstream_error"] = upstream_error
+            result["reason"] = (
+                f"窗口 {w['name']}；对方回报错误，仍算送出：{upstream_error}"
+                if upstream_error else f"窗口 {w['name']}"
+            )
+            time.sleep(3)
+            try:
+                usage = usage_with_retry()
+                result["usage"] = usage
+            except (UpstreamError, RuntimeError) as err:
+                result["anomalies"].append(f"送保活后重新查额度失败：{err}")
 
         result["status_update"] = {
             "usage": result["usage"],
             "usage_error": None,
+            "recover_if_ok": (
+                has_available_quota(result["usage"])
+                and not result["upstream_error"]
+            ),
             **last_run(result["status"], result["reason"]),
         }
         return result
@@ -450,161 +452,28 @@ def run_account(account, mode, model):
         return result
 
 
-# ── Discord 通知 ───────────────────────────────────────────────────────────
-
-STATUS_TEXT = {
-    "sent": "✅ 已送 hi",
-    "skipped": "⏭️ 略过",
-    "failed": "❌ 失败",
-    "refreshed": "🔄 已查询",
-}
-COLOR = {
-    "anomaly": 0xDC2626, "sent": 0x16A34A, "skipped": 0x6B7280,
-    "refreshed": 0x2563EB, "failed": 0xDC2626,
-}
-MAX_EMBEDS = 10
-MAX_EMBED_CHARS = 6000
-
-
-def fmt_duration(seconds):
-    if seconds is None:
-        return "?"
-    if seconds >= 86400:
-        return f"{seconds / 86400:.1f} 天"
-    if seconds >= 3600:
-        return f"{seconds / 3600:.1f} 小时"
-    return f"{max(0, round(seconds / 60))} 分"
-
-
-def describe_usage(usage, now=None):
-    if not usage:
-        return "无额度资料"
-    if not usage.get("windows"):
-        return "无额度窗口"
-    now = now or int(time.time())
-    lines = []
-    for w in usage["windows"]:
-        left = w.get("resetAfterSeconds")
-        if left is not None:
-            left = left - (now - usage["fetchedAt"])
-        elif w.get("resetAt") is not None:
-            left = w["resetAt"] - now
-        if w.get("resetAt"):
-            at = f"<t:{int(w['resetAt'])}:f>"
-        elif left is not None:
-            at = f"<t:{now + left}:f>"
-        else:
-            at = "?"
-        remain = round((100 - w["usedPercent"]) * 10) / 10
-        lines.append(
-            f"剩 **{remain}%** · {w['name']} · 重置 {at}（{fmt_duration(left)}后）"
-        )
-    return "\n".join(lines)
-
-
-def build_discord_messages(results, run_url=None, now=None):
-    now = now or int(time.time())
-    ordered = sorted(results, key=lambda r: len(r["anomalies"]) > 0, reverse=True)
-    embeds = []
-    for r in ordered:
-        anomaly = len(r["anomalies"]) > 0
-        lines = [f"{STATUS_TEXT[r['status']]}：{r['reason']}", describe_usage(r["usage"], now)]
-        for m in r["anomalies"]:
-            if m != r["reason"]:
-                lines.append(f"⚠️ {m}")
-        embeds.append({
-            "title": (f"⚠️ {r['label']}" if anomaly else r["label"])[:256],
-            "description": "\n".join(lines)[:4000],
-            "color": COLOR["anomaly"] if anomaly else COLOR[r["status"]],
-        })
-    def count(status):
-        return sum(1 for r in results if r["status"] == status)
-
-    anomalies = sum(1 for r in results if r["anomalies"])
-    summary = (
-        f"**Codex Check** 已送 {count('sent')}、略过 {count('skipped')}、"
-        f"失败 {count('failed')}"
-    )
-    if anomalies:
-        summary += f"，⚠️ 异常 {anomalies}"
-    if run_url:
-        summary += f"\n{run_url}"
-
-    batches = [[]]
-    size = 0
-    for e in embeds:
-        length = len(e["title"]) + len(e["description"])
-        if len(batches[-1]) == MAX_EMBEDS or size + length > MAX_EMBED_CHARS:
-            batches.append([])
-            size = 0
-        batches[-1].append(e)
-        size += length
-    return [
-        {
-            "content": summary if i == 0 else None,
-            "embeds": batch,
-            "allowed_mentions": {"parse": []},
-        }
-        for i, batch in enumerate(batches)
-    ]
-
-
-def post_discord(webhook_url, messages):
-    for message in messages:
-        for attempt in range(3):
-            req = Request(
-                webhook_url,
-                data=json.dumps(message).encode(),
-                headers={"Content-Type": "application/json"},
-                method="POST",
-            )
-            try:
-                with urlopen(req, timeout=HUB_TIMEOUT_S) as res:
-                    res.read()
-                break
-            except HTTPError as err:
-                body = err.read().decode("utf-8", "replace")
-                if err.code == 429:
-                    try:
-                        retry_after = float(json.loads(body).get("retry_after", 1))
-                    except Exception:
-                        retry_after = 1
-                    time.sleep(math.ceil(retry_after))
-                    continue
-                raise RuntimeError(
-                    f"Discord webhook failed: HTTP {err.code} {body[:200]}"
-                ) from err
-            except URLError as err:
-                raise RuntimeError(f"Discord webhook failed: {err.reason}") from err
-        else:
-            raise RuntimeError("Discord webhook rate limited")
-
-
 # ── 主流程 ──────────────────────────────────────────────────────────────────
 
 def main():
-    trigger = os.environ.get("TRIGGER") or "schedule"
-    run_url = os.environ.get("RUN_URL") or None
-
-    sync = hub_call("GET", "/api/codex/sync")
+    sync = hub_call("GET", "/api/codex/sync", allow_http_error=True)
+    if sync.get("code") == "CODEX_DISABLED":
+        print("KV 模式未启用 Codex 功能，跳过。")
+        return 0
     if not sync.get("ok"):
         print(f"读取 /api/codex/sync 失败: {sync.get('error')}", file=sys.stderr)
         return 1
     accounts = sync.get("accounts") or []
-    config = sync.get("config") or {}
     if not accounts:
-        print("没有启用的 Codex 帐号，结束。")
+        print("没有启用的 Codex 帐号，跳过。")
         return 0
 
-    # 排程固定查额度＋送 hi；手动执行依面板设定
-    mode = "hi" if trigger == "schedule" else (
-        "hi" if config.get("manual_mode") == "hi" else "usage"
-    )
-    print(f"trigger={trigger} mode={mode} accounts={len(accounts)}")
+    raw_model = sync.get("test_model")
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else DEFAULT_HI_MODEL
+    print(f"codex accounts={len(accounts)} model={model}")
 
     results = []
     for account in accounts:
-        result = run_account(account, mode, DEFAULT_HI_MODEL)
+        result = run_account(account, model)
         results.append(result)
         print(
             f"[{result['status']}] {result['label']}: {result['reason']}"
@@ -620,16 +489,7 @@ def main():
             hub_call("POST", "/api/codex/status", {"updates": updates})
         except RuntimeError as err:
             print(f"额度结果写回面板失败：{err}", file=sys.stderr)
-            for r in results:
-                r["anomalies"].append(f"额度结果写回面板失败：{err}")
-
-    # 只有送 hi 模式通知 Discord；仅查额度模式即使有异常也不通知
-    webhook = config.get("discord_webhook_url")
-    if mode == "hi" and webhook:
-        try:
-            post_discord(webhook, build_discord_messages(results, run_url))
-        except RuntimeError as err:
-            print(f"Discord 通知失败：{err}", file=sys.stderr)
+            return 1
     return 0
 
 

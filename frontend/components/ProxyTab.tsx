@@ -19,11 +19,21 @@ import { CustomSelect } from "./CustomSelect";
 import { Tooltip } from "./Tooltip";
 import { CopyButton } from "./CopyButton";
 import { StepperPagination } from "./StepperPagination";
-import type { ProxyProviderState, ProviderConfig } from "../../shared/types";
+import type {
+  CodexAccount,
+  ProxyProviderState,
+  ProviderConfig,
+} from "../../shared/types";
+
+export const CODEX_PROXY_FP = "__codex__";
+const DEFAULT_CODEX_LOCAL_PORT = 8787;
 
 export interface ProxyTabProps {
   providers: ProxyProviderState[];
   configuredProviders?: ProviderConfig[];
+  codexAccounts?: CodexAccount[];
+  codexLocalPort?: number;
+  isCodexMode?: boolean;
   proxyEnabled?: boolean;
   proxyMessage?: string;
   onRefresh?: () => void;
@@ -38,6 +48,9 @@ export interface ProxyTabProps {
   ) => Promise<any>;
   onDisableKey?: (fp: string, id: number) => Promise<any>;
   onRecoverKey?: (fp: string, id?: number, all?: boolean) => Promise<any>;
+  onDisableCodexAccount?: (id: string) => Promise<any>;
+  onRecoverCodexAccount?: (id?: string, all?: boolean) => Promise<any>;
+  onSaveCodexLocalPort?: (port: number) => Promise<any>;
   onCommitTests?: (fp: string, results: any) => Promise<any>;
   onBatchTest?: (
     fp: string,
@@ -107,6 +120,9 @@ async function runWithConcurrency<T, R>(
 export function ProxyTab({
   providers,
   configuredProviders = [],
+  codexAccounts = [],
+  codexLocalPort = DEFAULT_CODEX_LOCAL_PORT,
+  isCodexMode = false,
   proxyEnabled = true,
   proxyMessage = "",
   onRefresh,
@@ -115,6 +131,9 @@ export function ProxyTab({
   onTestKey,
   onDisableKey,
   onRecoverKey,
+  onDisableCodexAccount,
+  onRecoverCodexAccount,
+  onSaveCodexLocalPort,
   onCommitTests,
   onBatchTest,
   onRecoverAll,
@@ -123,8 +142,51 @@ export function ProxyTab({
   onDismissToast,
 }: ProxyTabProps) {
   const validProviders = providers.filter((p) => p && p.alias);
+  const enabledCodexAccounts = codexAccounts.filter((a) => a && a.enabled);
+  const safePort =
+    Number.isInteger(codexLocalPort) && codexLocalPort >= 1 && codexLocalPort <= 65535
+      ? codexLocalPort
+      : DEFAULT_CODEX_LOCAL_PORT;
+  const [portDraft, setPortDraft] = useState<string>(String(safePort));
+  useEffect(() => {
+    setPortDraft(String(safePort));
+  }, [safePort]);
+  const trimmedPort = portDraft.trim();
+  const parsedDraftPort = /^\d+$/.test(trimmedPort)
+    ? Number.parseInt(trimmedPort, 10)
+    : Number.NaN;
+  const effectivePort =
+    Number.isInteger(parsedDraftPort) && parsedDraftPort >= 1 && parsedDraftPort <= 65535
+      ? parsedDraftPort
+      : safePort;
+  const codexProxyUrl = `http://127.0.0.1:${effectivePort}/v1/responses`;
+  const codexProvider: ProxyProviderState | null =
+    enabledCodexAccounts.length > 0
+      ? {
+          fp: CODEX_PROXY_FP,
+          alias: "codex",
+          provider_type: "codex" as any,
+          api_base: codexProxyUrl,
+          enabled: true,
+          models: [],
+          keys: enabledCodexAccounts.map((a) => ({
+            id: a.id as any,
+            masked: a.email || a.account_id || a.id,
+            key: a.email || a.account_id || a.id,
+            disabled: !!a.proxy_disabled,
+            fail_count: Number(a.fail_count) || 0,
+            last_used_at: Number(a.last_used_at) || 0,
+            synced: true,
+          })),
+        }
+      : null;
+  // 有启用中的 Codex 账号时固定排在供应商清单第一个（不随顶部模式切换自动跳动）
+  const allProviders = codexProvider
+    ? [codexProvider, ...validProviders]
+    : validProviders;
+
   const [selectedFp, setSelectedFp] = useState<string>(
-    validProviders[0]?.fp || "",
+    allProviders[0]?.fp || "",
   );
   const [currentModel, setCurrentModel] = useState<string>("");
   const [page, setPage] = useState(1);
@@ -140,9 +202,9 @@ export function ProxyTab({
   const sectionRef = useRef<HTMLElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  const hasProviders = validProviders.length > 0;
+  const hasProviders = allProviders.length > 0;
 
-  // 停留在「轮询转发」且页面可见时：
+  // 停留在「代理转发」且页面可见时：
   // 1) 本地计时器按需刷新：当前页有 60 秒内时间戳时每秒跳动（1 秒前～59 秒前）；
   //    全都满 1 分钟后降频为每 60 秒刷新一次；全是「从未」时零重渲染。
   // 2) 每 5 秒以 ?since_seq= 轻量同步一次外部转发状态（无变动时后端 0 次 D1 查询）。
@@ -196,15 +258,16 @@ export function ProxyTab({
 
   useEffect(() => {
     if (
-      (!selectedFp || !validProviders.some((p) => p.fp === selectedFp)) &&
-      validProviders.length > 0
+      (!selectedFp || !allProviders.some((p) => p.fp === selectedFp)) &&
+      allProviders.length > 0
     ) {
-      setSelectedFp(validProviders[0].fp);
+      setSelectedFp(allProviders[0].fp);
     }
-  }, [validProviders, selectedFp]);
+  }, [allProviders, selectedFp]);
 
   const activeProvider =
-    validProviders.find((p) => p.fp === selectedFp) || validProviders[0];
+    allProviders.find((p) => p.fp === selectedFp) || allProviders[0];
+  const isCodexSelected = activeProvider?.fp === CODEX_PROXY_FP;
 
   const models: string[] = activeProvider
     ? Array.isArray(activeProvider.models)
@@ -322,13 +385,16 @@ export function ProxyTab({
     };
   }, []);
 
-  if (validProviders.length === 0) {
+  const proxySubtitle =
+    "密钥自动轮用，连续失败达门槛后禁用；Codex 账号按额度切换，耗尽或连败达门槛后禁用。";
+
+  if (allProviders.length === 0) {
     return (
       <section class="tab-panel active" id="tab-proxy" ref={sectionRef}>
         <div class="panel-head">
           <div>
-            <h2>轮询转发</h2>
-            <p class="muted">密钥自动轮用，连续失败达门槛后禁用。</p>
+            <h2>代理转发</h2>
+            <p class="muted">{proxySubtitle}</p>
           </div>
         </div>
         {!proxyEnabled && (
@@ -392,7 +458,9 @@ export function ProxyTab({
     .filter((ts: number) => Number.isFinite(ts) && ts > 0);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const fullUrl = `${origin}/proxy/${activeProvider?.alias || ""}`;
+  const fullUrl = isCodexSelected
+    ? codexProxyUrl
+    : `${origin}/proxy/${activeProvider?.alias || ""}`;
 
   const goToPage = (p: number) => {
     const target = Math.max(1, Math.min(p, totalPages));
@@ -624,14 +692,18 @@ export function ProxyTab({
     if (disabledCount === 0) return;
     if (
       !confirm(
-        `确定恢复当前供应商下的全部 ${disabledCount} 把失效密钥？恢复后会重新参与轮用。`,
+        isCodexSelected
+          ? `确定恢复 codex 下的全部 ${disabledCount} 个已禁用账号？恢复后会重新参与转发。`
+          : `确定恢复当前供应商下的全部 ${disabledCount} 把失效密钥？恢复后会重新参与轮用。`,
       )
     ) {
       return;
     }
     setIsBusy(true);
     try {
-      if (onRecoverKey) {
+      if (isCodexSelected) {
+        await onRecoverCodexAccount?.(undefined, true);
+      } else if (onRecoverKey) {
         await onRecoverKey(activeProvider.fp, undefined, true);
       } else if (onRecoverAll) {
         await onRecoverAll(activeProvider.fp);
@@ -642,19 +714,32 @@ export function ProxyTab({
     }
   };
 
-  const handleToggle = async (id: number, disable: boolean) => {
+  const handleToggle = async (id: number | string, disable: boolean) => {
     if (isBusy) return;
-    if (disable && !confirm("确定禁用这把密钥？禁用后将不再参与轮用。")) {
+    if (
+      disable &&
+      !confirm(
+        isCodexSelected
+          ? "确定禁用这个账号？禁用后将不再参与转发。"
+          : "确定禁用这把密钥？禁用后将不再参与轮用。",
+      )
+    ) {
       return;
     }
     setIsBusy(true);
     try {
-      if (onToggleKey) {
-        await onToggleKey(activeProvider.fp, id, disable);
+      if (isCodexSelected) {
+        if (disable) {
+          await onDisableCodexAccount?.(String(id));
+        } else {
+          await onRecoverCodexAccount?.(String(id), false);
+        }
+      } else if (onToggleKey) {
+        await onToggleKey(activeProvider.fp, id as number, disable);
       } else if (disable && onDisableKey) {
-        await onDisableKey(activeProvider.fp, id);
+        await onDisableKey(activeProvider.fp, id as number);
       } else if (!disable && onRecoverKey) {
-        await onRecoverKey(activeProvider.fp, id, false);
+        await onRecoverKey(activeProvider.fp, id as number, false);
       }
       onRefresh?.();
     } finally {
@@ -662,7 +747,7 @@ export function ProxyTab({
     }
   };
 
-  const providerOptions = validProviders.map((p) => ({
+  const providerOptions = allProviders.map((p) => ({
     value: p.fp,
     label: p.alias || p.provider_type,
   }));
@@ -676,12 +761,12 @@ export function ProxyTab({
     <section class="tab-panel active" id="tab-proxy" ref={sectionRef}>
       <div class="panel-head">
         <div>
-          <h2>轮询转发</h2>
-          <p class="muted">密钥自动轮用，连续失败达门槛后禁用。</p>
+          <h2>代理转发</h2>
+          <p class="muted">{proxySubtitle}</p>
         </div>
       </div>
 
-      {!proxyEnabled && (
+      {!proxyEnabled && !isCodexSelected && (
         <div id="proxy-notice" class="alert alert-error">
           {proxyMessage || "转发功能目前停用"}
         </div>
@@ -700,7 +785,7 @@ export function ProxyTab({
                 options={providerOptions}
                 onChange={(fp) => {
                   setSelectedFp(fp);
-                  const p = validProviders.find((it) => it.fp === fp);
+                  const p = allProviders.find((it) => it.fp === fp);
                   if (p) {
                     const m = Array.isArray(p.models)
                       ? p.models
@@ -730,24 +815,80 @@ export function ProxyTab({
         </div>
 
         <div class="proxy-toolbar-row proxy-toolbar-row--model">
-          <div class="proxy-model-group">
-            <span class="proxy-model-heading">
-              <label class="proxy-model-label" for="proxy-test-model">
-                测试模型
+          {isCodexSelected ? (
+            <div class="proxy-model-group">
+              <label class="proxy-model-label" for="proxy-codex-port">
+                本地端口
               </label>
-              <Tooltip content="点击测试按钮后才储存测试模型" />
-            </span>
-            <CustomSelect
-              id="proxy-test-model"
-              className="proxy-model-select"
-              value={currentModel}
-              options={modelOptions}
-              onChange={(m) => setCurrentModel(m)}
-            />
-          </div>
+              <input
+                id="proxy-codex-port"
+                type="number"
+                min="1"
+                max="65535"
+                class="input-text proxy-model-select proxy-codex-port-input"
+                value={portDraft}
+                onInput={(e) =>
+                  setPortDraft((e.target as HTMLInputElement).value)
+                }
+                onBlur={async () => {
+                  const raw = portDraft.trim();
+                  const n = /^\d+$/.test(raw)
+                    ? Number.parseInt(raw, 10)
+                    : Number.NaN;
+                  if (!Number.isInteger(n) || n < 1 || n > 65535) {
+                    setPortDraft(String(safePort));
+                    triggerToast("本地端口必须介于 1 到 65535 之间", {
+                      type: "fail",
+                      duration: PROXY_TOAST_FAIL_MS,
+                    });
+                    return;
+                  }
+                  setPortDraft(String(n));
+                  if (n !== safePort && onSaveCodexLocalPort) {
+                    try {
+                      await onSaveCodexLocalPort(n);
+                      triggerToast(`已保存本地端口 ${n}`, {
+                        type: "ok",
+                        duration: PROXY_TOAST_OK_MS,
+                      });
+                    } catch (err: any) {
+                      setPortDraft(String(safePort));
+                      triggerToast(err?.message || "保存端口失败", {
+                        type: "fail",
+                        duration: PROXY_TOAST_FAIL_MS,
+                      });
+                    }
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    (e.currentTarget as HTMLInputElement).blur();
+                  }
+                }}
+              />
+            </div>
+          ) : (
+            <div class="proxy-model-group">
+              <span class="proxy-model-heading">
+                <label class="proxy-model-label" for="proxy-test-model">
+                  测试模型
+                </label>
+                <Tooltip content="点击测试按钮后才储存测试模型" />
+              </span>
+              <CustomSelect
+                id="proxy-test-model"
+                className="proxy-model-select"
+                value={currentModel}
+                options={modelOptions}
+                onChange={(m) => setCurrentModel(m)}
+              />
+            </div>
+          )}
 
           <div id="proxy-summary" class="proxy-summary">
-            <span class="proxy-summary-label">密钥状态</span>
+            <span class="proxy-summary-label">
+              {isCodexSelected ? "账号状态" : "密钥状态"}
+            </span>
             <span class="proxy-summary-group">
               <span
                 class="proxy-summary-cell proxy-summary-ok proxy-summary-num"
@@ -765,24 +906,28 @@ export function ProxyTab({
           </div>
 
           <div class="proxy-action-group" id="proxy-actions-bar">
-            <button
-              id="proxy-test-active"
-              class="btn btn-secondary btn-sm"
-              type="button"
-              disabled={isBusy || availableCount === 0}
-              onClick={() => handleBatch("active")}
-            >
-              测试有效密钥
-            </button>
-            <button
-              id="proxy-test-disabled"
-              class="btn btn-secondary btn-sm"
-              type="button"
-              disabled={isBusy || disabledCount === 0}
-              onClick={() => handleBatch("disabled")}
-            >
-              测试无效密钥
-            </button>
+            {!isCodexSelected && (
+              <>
+                <button
+                  id="proxy-test-active"
+                  class="btn btn-secondary btn-sm"
+                  type="button"
+                  disabled={isBusy || availableCount === 0}
+                  onClick={() => handleBatch("active")}
+                >
+                  测试有效密钥
+                </button>
+                <button
+                  id="proxy-test-disabled"
+                  class="btn btn-secondary btn-sm"
+                  type="button"
+                  disabled={isBusy || disabledCount === 0}
+                  onClick={() => handleBatch("disabled")}
+                >
+                  测试无效密钥
+                </button>
+              </>
+            )}
             <button
               id="proxy-recover-all"
               class="btn btn-secondary btn-sm"
@@ -790,7 +935,7 @@ export function ProxyTab({
               disabled={isBusy || disabledCount === 0}
               onClick={handleRecover}
             >
-              恢复所有密钥
+              {isCodexSelected ? "恢复所有账号" : "恢复所有密钥"}
             </button>
           </div>
         </div>
@@ -825,10 +970,12 @@ export function ProxyTab({
                     <code class="proxy-key-mask" title={mask}>
                       {mask}
                     </code>
-                    <CopyButton
-                      value={plainKey || mask}
-                      title="复制 KEY"
-                    />
+                    {!isCodexSelected && (
+                      <CopyButton
+                        value={plainKey || mask}
+                        title="复制 KEY"
+                      />
+                    )}
                   </div>
 
                   <div class="proxy-key-card-meta">
@@ -851,15 +998,17 @@ export function ProxyTab({
                       <span class="proxy-key-state-tag">已失效</span>
                     )}
                     <div class="proxy-key-card-btns">
-                      <button
-                        type="button"
-                        class="btn btn-secondary btn-sm"
-                        data-proxy-test={k.id}
-                        disabled={isBusy}
-                        onClick={() => handleTestKey(k.id)}
-                      >
-                        测试
-                      </button>
+                      {!isCodexSelected && (
+                        <button
+                          type="button"
+                          class="btn btn-secondary btn-sm"
+                          data-proxy-test={k.id}
+                          disabled={isBusy}
+                          onClick={() => handleTestKey(k.id)}
+                        >
+                          测试
+                        </button>
+                      )}
                       <button
                         type="button"
                         class={`btn ${k.disabled ? "btn-secondary" : "btn-danger"} btn-sm`}

@@ -4,6 +4,7 @@ import { requireAuth, timingSafeEqual } from "./auth";
 import {
   SETTINGS_KEY,
   PROXY_TEST_MODELS_KEY,
+  DEFAULT_CODEX_TEST_MODEL,
   DEFAULT_SETTINGS,
   PROXY_INT_LIMITS,
   isHttpUrl,
@@ -86,6 +87,8 @@ function settingsDataEqual(existing: any, next: any) {
       typeof cur.proxy_password === "string" ? cur.proxy_password : "",
     proxy_fail_threshold: cur.proxy_fail_threshold,
     proxy_max_retries: cur.proxy_max_retries,
+    codex_local_port: cur.codex_local_port,
+    codex_test_model: cur.codex_test_model,
   };
   const rhs = {
     providers: (Array.isArray(next.providers) ? next.providers : []).map(
@@ -96,6 +99,8 @@ function settingsDataEqual(existing: any, next: any) {
     proxy_password: next.proxy_password,
     proxy_fail_threshold: next.proxy_fail_threshold,
     proxy_max_retries: next.proxy_max_retries,
+    codex_local_port: next.codex_local_port,
+    codex_test_model: next.codex_test_model,
   };
   return deepEqual(lhs, rhs);
 }
@@ -157,6 +162,13 @@ export async function handlePostSettings(request: Request, env: any): Promise<Re
         : typeof existing.proxy_password === "string"
           ? existing.proxy_password
           : "",
+    codex_test_model:
+      typeof body.codex_test_model === "string"
+        ? body.codex_test_model.trim() || DEFAULT_CODEX_TEST_MODEL
+        : typeof existing.codex_test_model === "string" &&
+            existing.codex_test_model.trim()
+          ? existing.codex_test_model.trim()
+          : DEFAULT_CODEX_TEST_MODEL,
     version: currentVersion + 1,
   };
 
@@ -233,25 +245,39 @@ export async function handlePostSettings(request: Request, env: any): Promise<Re
     });
   }
 
-  const oldEntries = await providerFpEntries(existing.providers || []);
-  const staleFps = [...new Set(oldEntries.map((e) => e.fp))].filter(
-    (fp) => !liveFps.has(fp),
-  );
+  const providersChanged =
+    raw === null ||
+    !deepEqual(
+      (Array.isArray(existing.providers) ? existing.providers : []).map(
+        canonicalProviderForCompare,
+      ),
+      (Array.isArray(next.providers) ? next.providers : []).map(
+        canonicalProviderForCompare,
+      ),
+    );
 
-  const rawTestModels = await kv.get(PROXY_TEST_MODELS_KEY);
-  const currentTestModels = normalizeProxyTestModels(parseJsonObject(rawTestModels));
-  const prunedTestModels = Object.fromEntries(
-    Object.entries(currentTestModels).filter(([fp]) => liveFps.has(fp)),
-  );
-  const shouldWriteTestModels =
-    rawTestModels !== null && !deepEqual(currentTestModels, prunedTestModels);
+  let staleFps: string[] = [];
+  let shouldWriteTestModels = false;
+  let prunedTestModels: Record<string, string> = {};
+  if (providersChanged) {
+    const oldEntries = await providerFpEntries(existing.providers || []);
+    staleFps = [...new Set(oldEntries.map((e) => e.fp))].filter(
+      (fp) => !liveFps.has(fp),
+    );
+    const rawTestModels = await kv.get(PROXY_TEST_MODELS_KEY);
+    const currentTestModels = normalizeProxyTestModels(
+      parseJsonObject(rawTestModels),
+    );
+    prunedTestModels = Object.fromEntries(
+      Object.entries(currentTestModels).filter(([fp]) => liveFps.has(fp)),
+    );
+    shouldWriteTestModels =
+      rawTestModels !== null && !deepEqual(currentTestModels, prunedTestModels);
+  }
 
   if (storageBackendName(env) === "d1") {
     const db = env.DB;
     await ensureSchemaFor(db);
-    const current = await db
-      .prepare("SELECT id, fp, api_key FROM key_state")
-      .all();
     const stmts = [
       db
         .prepare(
@@ -275,14 +301,19 @@ export async function handlePostSettings(request: Request, env: any): Promise<Re
         db.prepare("DELETE FROM store WHERE k = ?").bind(`results:${staleFp}`),
       );
     }
-    stmts.push(
-      ...buildKeyStateSyncStmts(
-        db,
-        nextEntries,
-        current.results || [],
-        nowMs(),
-      ),
-    );
+    if (providersChanged) {
+      const current = await db
+        .prepare("SELECT id, fp, api_key FROM key_state")
+        .all();
+      stmts.push(
+        ...buildKeyStateSyncStmts(
+          db,
+          nextEntries,
+          current.results || [],
+          nowMs(),
+        ),
+      );
+    }
     await db.batch(stmts);
     invalidateSnapshot(db);
   } else {

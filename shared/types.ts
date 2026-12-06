@@ -32,6 +32,8 @@ export interface AppSettings {
   proxy_password: string;
   proxy_fail_threshold: number;
   proxy_max_retries: number;
+  codex_local_port?: number;
+  codex_test_model?: string;
   version: number;
 }
 
@@ -116,8 +118,8 @@ export interface CodexUsageSnapshot {
 
 export interface CodexRunRecord {
   at: string;
-  mode: "hi" | "usage";
-  status: "sent" | "skipped" | "failed" | "refreshed";
+  mode: "hi";
+  status: "sent" | "skipped" | "failed";
   reason: string | null;
   upstream_error?: string | null;
 }
@@ -129,14 +131,13 @@ export interface CodexAccount {
   plan_type: string;
   expires_at: number;
   enabled: boolean;
+  proxy_disabled: boolean;
+  fail_count: number;
+  last_used_at: number;
   usage: CodexUsageSnapshot | null;
   usage_error: string | null;
   last_run: CodexRunRecord | null;
   updated_at: number;
-}
-
-export interface CodexConfig {
-  manual_mode: "hi" | "usage";
 }
 
 export interface ProxyLogRecord {

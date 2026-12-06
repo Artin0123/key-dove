@@ -312,8 +312,13 @@ export function EditorDialog({
       setError("请填写 API Base URL");
       return;
     }
-    if (alias.trim() && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(alias.trim())) {
+    const trimmedAlias = alias.trim();
+    if (trimmedAlias && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(trimmedAlias)) {
       setError("转发别名只能使用小写英文、数字与连字号，且不超过 64 个字元");
+      return;
+    }
+    if (trimmedAlias === "codex") {
+      setError(`转发别名 "${trimmedAlias}" 为系统保留名称，不能使用`);
       return;
     }
 

@@ -22,6 +22,7 @@ export interface LogsTabProps {
   logs: ProxyLogRecord[];
   total: number;
   providers?: ProviderConfig[];
+  hasEnabledCodex?: boolean;
   onRefresh: (params?: any) => void;
   onViewDetail?: (log: ProxyLogRecord) => void;
 }
@@ -65,6 +66,7 @@ export function LogsTab({
   logs,
   total,
   providers = [],
+  hasEnabledCodex = false,
   onRefresh,
 }: LogsTabProps) {
   const [filterAlias, setFilterAlias] = useState("");
@@ -82,9 +84,11 @@ export function LogsTab({
   const [selectedLog, setSelectedLog] = useState<ProxyLogRecord | null>(null);
   const detailReqSeqRef = useRef(0);
 
-  // Distinct aliases from logs + settings providers
+  // Distinct aliases from logs + settings providers (+ codex when enabled),
+  // with "codex" always pinned first right under "全部"
   const aliases = useMemo(() => {
     const aliasSet = new Set<string>();
+    if (hasEnabledCodex) aliasSet.add("codex");
     for (const p of providers) {
       const a = typeof p?.alias === "string" ? p.alias.trim() : "";
       if (a) aliasSet.add(a);
@@ -93,8 +97,12 @@ export function LogsTab({
       const a = l.alias || l.provider_alias;
       if (a) aliasSet.add(String(a).trim());
     }
-    return Array.from(aliasSet).sort();
-  }, [providers, logs]);
+    return Array.from(aliasSet).sort((a, b) => {
+      if (a === "codex" && b !== "codex") return -1;
+      if (b === "codex" && a !== "codex") return 1;
+      return a < b ? -1 : a > b ? 1 : 0;
+    });
+  }, [providers, logs, hasEnabledCodex]);
 
   // Distinct statuses
   const statusCodes = useMemo(() => {
@@ -225,6 +233,7 @@ export function LogsTab({
 
   const getAliasFormatLabel = (rawAlias: string) => {
     if (!rawAlias || rawAlias === "-") return "-";
+    if (rawAlias === "codex") return "codex";
     const p = providers.find(
       (item) => item.alias && item.alias.trim() === rawAlias,
     );

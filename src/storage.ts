@@ -39,6 +39,9 @@ export const D1_SCHEMA = [
     "refresh_token TEXT NOT NULL, " +
     "expires_at INTEGER NOT NULL DEFAULT 0, " +
     "enabled INTEGER NOT NULL DEFAULT 1, " +
+    "proxy_disabled INTEGER NOT NULL DEFAULT 0, " +
+    "fail_count INTEGER NOT NULL DEFAULT 0, " +
+    "last_used_at INTEGER NOT NULL DEFAULT 0, " +
     "refreshing_until INTEGER NOT NULL DEFAULT 0, " +
     "usage_json TEXT, " +
     "usage_error TEXT, " +
@@ -56,8 +59,31 @@ export function markSchemaReady(db: any): void {
   schemaReady.set(db, true);
 }
 
+const CODEX_ACCOUNT_MIGRATIONS: Array<[string, string]> = [
+  [
+    "proxy_disabled",
+    "ALTER TABLE codex_accounts ADD COLUMN proxy_disabled INTEGER NOT NULL DEFAULT 0",
+  ],
+  [
+    "fail_count",
+    "ALTER TABLE codex_accounts ADD COLUMN fail_count INTEGER NOT NULL DEFAULT 0",
+  ],
+  [
+    "last_used_at",
+    "ALTER TABLE codex_accounts ADD COLUMN last_used_at INTEGER NOT NULL DEFAULT 0",
+  ],
+];
+
 export async function ensureSchema(db: any): Promise<void> {
   await db.batch(D1_SCHEMA.map((sql: string) => db.prepare(sql)));
+  const info = await db.prepare("PRAGMA table_info(codex_accounts)").all();
+  const cols = new Set((info?.results || []).map((r: any) => String(r?.name || "")));
+  if (cols.size > 0) {
+    const alterStmts = CODEX_ACCOUNT_MIGRATIONS
+      .filter(([col]) => !cols.has(col))
+      .map(([, sql]) => db.prepare(sql));
+    if (alterStmts.length) await db.batch(alterStmts);
+  }
 }
 
 export function ensureSchemaFor(db: any): Promise<void> {

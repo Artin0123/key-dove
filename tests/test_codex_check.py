@@ -106,43 +106,57 @@ class CodexCheckRegressionTests(unittest.TestCase):
         self.assertIn("quota", message)
         self.assertIsNone(cc.classify_event({"type": "response.output_text.delta"}))
 
-    def test_build_discord_messages_batches_embeds_and_marks_anomalies(self):
-        results = [
-            {
-                "id": "a",
-                "label": "a@example.com",
-                "status": "sent",
-                "reason": "窗口 primary",
-                "usage": {
-                    "fetchedAt": 1765000000,
-                    "windows": [
-                        {
-                            "name": "primary",
-                            "usedPercent": 12.5,
-                            "windowSeconds": 18000,
-                            "resetAt": 1765018000,
-                            "resetAfterSeconds": None,
-                        }
-                    ],
-                },
-                "anomalies": [],
-            },
-            {
-                "id": "b",
-                "label": "b@example.com",
-                "status": "failed",
-                "reason": "usage fetch failed",
-                "usage": None,
-                "anomalies": ["usage fetch failed"],
-            },
-        ]
-        messages = cc.build_discord_messages(results, run_url="https://run")
-        self.assertEqual(len(messages), 1)
-        self.assertIn("**Codex Check** 已送 1、略过 0、失败 1", messages[0]["content"])
-        self.assertIn("https://run", messages[0]["content"])
-        # 异常帐号排在最前并带 ⚠️
-        self.assertTrue(messages[0]["embeds"][0]["title"].startswith("⚠️"))
-        self.assertIn("剩 **87.5%**", messages[0]["embeds"][1]["description"])
+    def test_main_skips_kv_mode_uses_sync_test_model_and_reports_writeback_failure(self):
+        with mock.patch.object(
+            cc,
+            "hub_call",
+            return_value={"error": "KV mode", "code": "CODEX_DISABLED"},
+        ):
+            self.assertEqual(cc.main(), 0)
+
+        seen_models = []
+        with (
+            mock.patch.object(
+                cc,
+                "hub_call",
+                side_effect=[
+                    {
+                        "ok": True,
+                        "accounts": [{"id": "a", "account_id": "acct-a"}],
+                        "test_model": "gpt-5.4-mini",
+                    },
+                    {"ok": True, "updated": 1},
+                ],
+            ),
+            mock.patch.object(
+                cc,
+                "run_account",
+                side_effect=lambda acc, model: (
+                    seen_models.append(model),
+                    {
+                        "id": acc["id"],
+                        "label": "a",
+                        "status": "skipped",
+                        "reason": "ok",
+                        "status_update": {"usage_error": None},
+                    },
+                )[1],
+            ),
+        ):
+            self.assertEqual(cc.main(), 0)
+        self.assertEqual(seen_models, ["gpt-5.4-mini"])
+
+        with (
+            mock.patch.object(
+                cc,
+                "hub_call",
+                side_effect=[
+                    {"ok": True, "accounts": [{"id": "a", "account_id": ""}]},
+                    RuntimeError("POST /api/codex/status failed"),
+                ],
+            ),
+        ):
+            self.assertEqual(cc.main(), 1)
 
     def test_run_account_hi_flow_refreshes_then_sends_hi_and_writes_last_run(self):
         account = {
@@ -208,21 +222,23 @@ class CodexCheckRegressionTests(unittest.TestCase):
                 )[1],
             ), \
             mock.patch("time.sleep"):
-            result = cc.run_account(account, "hi", "gpt-6-luna")
+            result = cc.run_account(account, "gpt-6-luna")
 
+        self.assertEqual(cc.HI_PROMPT, "only reply 1.")
         self.assertEqual(result["status"], "sent")
         self.assertEqual(result["reason"], "窗口 primary")
         self.assertIsNone(result["upstream_error"])
-        # token 过期 → 云端集中刷新一次，且 hi 使用新 access_token
+        # token 过期 → 云端集中刷新一次，且保活使用新 access_token
         self.assertEqual(refresh_calls, [False])
         self.assertEqual(hi_calls, [("at-new", "acct-1", "gpt-6-luna")])
-        # 写回契约：usage + last_run（仅送 hi 模式记录）
+        # 写回契约：usage + last_run + recover_if_ok=True
         self.assertEqual(result["status_update"]["usage"]["windows"][0]["usedPercent"], 0)
         self.assertEqual(result["status_update"]["usage_error"], None)
+        self.assertIs(result["status_update"]["recover_if_ok"], True)
         self.assertEqual(result["status_update"]["last_run"]["mode"], "hi")
         self.assertEqual(result["status_update"]["last_run"]["status"], "sent")
 
-    def test_run_account_usage_mode_skips_hi_and_401_forces_refresh(self):
+    def test_run_account_skips_started_window_401_forces_refresh_and_checks_quota_recovery(self):
         account = {
             "id": "row-2",
             "account_id": "acct-2",
@@ -246,7 +262,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
                 "windows": [
                     {
                         "name": "primary",
-                        "usedPercent": 50,
+                        "usedPercent": 100,
                         "windowSeconds": 18000,
                         "resetAfterSeconds": 100,
                     }
@@ -270,13 +286,13 @@ class CodexCheckRegressionTests(unittest.TestCase):
             mock.patch.object(cc, "fetch_usage", side_effect=fake_fetch), \
             mock.patch.object(cc, "send_hi") as hi_mock, \
             mock.patch("time.sleep"):
-            result = cc.run_account(account, "usage", "gpt-6-luna")
+            result = cc.run_account(account, "gpt-6-luna")
 
-        self.assertEqual(result["status"], "refreshed")
-        self.assertEqual(result["reason"], "已查询额度")
+        self.assertEqual(result["status"], "skipped")
         hi_mock.assert_not_called()
-        # 仅查额度模式不写 last_run
-        self.assertNotIn("last_run", result["status_update"])
+        # 额度已满 100%：不自动恢复转发态
+        self.assertIs(result["status_update"]["recover_if_ok"], False)
+        self.assertEqual(result["status_update"]["last_run"]["status"], "skipped")
         self.assertEqual(refresh_calls, [True])
         self.assertEqual(usage_calls, ["at-stale", "at-fresh"])
 

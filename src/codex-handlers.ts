@@ -5,26 +5,25 @@
 import { json, parseJsonObject } from "./utils";
 import { requireAuth } from "./auth";
 import { store, storageBackendName, ensureSchemaFor, hasD1 } from "./storage";
-import { D1_IN_CHUNK_SIZE, SETTINGS_KEY } from "./settings";
+import { D1_IN_CHUNK_SIZE, DEFAULT_CODEX_TEST_MODEL, SETTINGS_KEY } from "./settings";
 import { getDbState } from "./proxy-state";
 import { flushProxyWrites, sanitizeLogBody, summarizeErrorText } from "./proxy-logs";
 import {
   REFRESH_MARGIN_MS,
   REFRESH_LEASE_MS,
-  CODEX_CONFIG_KEY,
   CodexUpstreamError,
   applyTokenResponse,
-  normalizeCodexConfig,
   parseCpaItem,
   requestRefresh,
   toCpa,
-  type CodexConfig,
   type CodexCredential,
 } from "./codex";
 import {
   codexEnabledSchema,
   codexIdsSchema,
   codexLogsSchema,
+  codexProxyDisableSchema,
+  codexProxyRecoverSchema,
   codexRefreshSchema,
   codexStatusSchema,
 } from "./schemas";
@@ -86,6 +85,9 @@ function serializeAccountRow(row: any, withTokens = false): any {
     plan_type: row.plan_type || "",
     expires_at: Number(row.expires_at) || 0,
     enabled: !!row.enabled,
+    proxy_disabled: !!row.proxy_disabled,
+    fail_count: Number(row.fail_count) || 0,
+    last_used_at: Number(row.last_used_at) || 0,
     usage: parseJsonObject(row.usage_json),
     usage_error: row.usage_error || null,
     last_run: parseJsonObject(row.last_run_json),
@@ -97,19 +99,6 @@ function serializeAccountRow(row: any, withTokens = false): any {
     out.refresh_token = row.refresh_token || "";
   }
   return out;
-}
-
-async function getCodexConfig(env: any): Promise<CodexConfig> {
-  const raw = await store(env).get(CODEX_CONFIG_KEY);
-  return normalizeCodexConfig(parseJsonObject(raw));
-}
-
-async function getMainDiscordWebhook(env: any): Promise<string> {
-  const mainRaw = await store(env).get(SETTINGS_KEY);
-  const main = parseJsonObject(mainRaw);
-  return typeof main?.discord_webhook_url === "string"
-    ? main.discord_webhook_url.trim()
-    : "";
 }
 
 // ── 面板管理端點 ───────────────────────────────────────────────────────────
@@ -159,12 +148,13 @@ export async function handleCodexSetEnabled(
   await ensureSchemaFor(db);
   const now = Date.now();
   const stmts: any[] = [];
+  const nextEnabled = parsed.data.enabled ? 1 : 0;
   for (const chunk of chunkIds(parsed.data.ids)) {
     const sql =
       "UPDATE codex_accounts SET enabled = ?, updated_at = ? " +
-      `WHERE id IN (${chunk.map(() => "?").join(",")})`;
+      `WHERE id IN (${chunk.map(() => "?").join(",")}) AND enabled <> ?`;
     stmts.push(
-      db.prepare(sql).bind(parsed.data.enabled ? 1 : 0, now, ...chunk),
+      db.prepare(sql).bind(nextEnabled, now, ...chunk, nextEnabled),
     );
   }
   await db.batch(stmts);
@@ -232,9 +222,9 @@ async function upsertCodexCredentials(
         .prepare(
           "INSERT INTO codex_accounts (" +
             "id, email, account_id, plan_type, id_token, access_token, " +
-            "refresh_token, expires_at, enabled, refreshing_until, " +
-            "usage_json, usage_error, last_run_json, updated_at" +
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, NULL, NULL, NULL, ?) " +
+            "refresh_token, expires_at, enabled, proxy_disabled, fail_count, last_used_at, " +
+            "refreshing_until, usage_json, usage_error, last_run_json, updated_at" +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, NULL, NULL, NULL, ?) " +
             "ON CONFLICT(id) DO UPDATE SET " +
             "email = excluded.email, " +
             "account_id = excluded.account_id, " +
@@ -243,7 +233,9 @@ async function upsertCodexCredentials(
             "access_token = excluded.access_token, " +
             "refresh_token = excluded.refresh_token, " +
             "expires_at = excluded.expires_at, " +
-            (reactivate ? "enabled = 1, usage_error = NULL, " : "") +
+            (reactivate
+              ? "enabled = 1, proxy_disabled = 0, fail_count = 0, usage_error = NULL, "
+              : "") +
             "updated_at = excluded.updated_at",
         )
         .bind(
@@ -327,16 +319,7 @@ export async function handleCodexExport(
   return json(items.length === 1 ? items[0] : items);
 }
 
-export async function handleGetCodexConfig(
-  request: Request,
-  env: any,
-): Promise<Response> {
-  const blocked = await requireCodexD1(request, env);
-  if (blocked) return blocked;
-  return json({ ok: true, config: await getCodexConfig(env) });
-}
-
-export async function handlePutCodexConfig(
+export async function handleCodexProxyDisable(
   request: Request,
   env: any,
 ): Promise<Response> {
@@ -348,20 +331,66 @@ export async function handlePutCodexConfig(
   } catch {
     return json({ error: "Invalid JSON" }, 400);
   }
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return json({ error: "Invalid JSON body" }, 400);
+  const parsed = codexProxyDisableSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
   }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const now = Date.now();
+  const res = await db
+    .prepare(
+      "UPDATE codex_accounts SET proxy_disabled = 1, updated_at = ? " +
+        "WHERE id = ? RETURNING *",
+    )
+    .bind(now, parsed.data.id)
+    .all();
+  const row = (res.results || [])[0];
+  if (!row) return json({ error: "Not Found" }, 404);
+  return json({ ok: true, account: serializeAccountRow(row) });
+}
 
-  const existing = await getCodexConfig(env);
-  const nextMode =
-    body.manual_mode === undefined ? existing.manual_mode : body.manual_mode;
-  if (nextMode !== "hi" && nextMode !== "usage") {
-    return json({ error: "manual_mode 必须是 hi 或 usage" }, 400);
+export async function handleCodexProxyRecover(
+  request: Request,
+  env: any,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  let body: any;
+  try {
+    body = await request.json();
+  } catch {
+    return json({ error: "Invalid JSON" }, 400);
   }
-  const next: CodexConfig = { manual_mode: nextMode };
-
-  await store(env).put(CODEX_CONFIG_KEY, JSON.stringify(next));
-  return json({ ok: true, config: next });
+  const parsed = codexProxyRecoverSchema.safeParse(body);
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const db = env.DB;
+  await ensureSchemaFor(db);
+  const now = Date.now();
+  if ("all" in parsed.data && parsed.data.all === true) {
+    const res = await db
+      .prepare(
+        "UPDATE codex_accounts SET proxy_disabled = 0, fail_count = 0, updated_at = ? " +
+          "WHERE enabled = 1 AND proxy_disabled = 1 RETURNING id",
+      )
+      .bind(now)
+      .all();
+    const ids = (res.results || []).map((r: any) => r.id);
+    return json({ ok: true, recovered: ids.length, ids });
+  }
+  const id = (parsed.data as { id: string }).id;
+  const res = await db
+    .prepare(
+      "UPDATE codex_accounts SET proxy_disabled = 0, fail_count = 0, updated_at = ? " +
+        "WHERE id = ? RETURNING *",
+    )
+    .bind(now, id)
+    .all();
+  const row = (res.results || [])[0];
+  if (!row) return json({ error: "Not Found" }, 404);
+  return json({ ok: true, account: serializeAccountRow(row) });
 }
 
 // ── GHA 與本地代理共用端點 ─────────────────────────────────────────────────
@@ -379,17 +408,16 @@ export async function handleGetCodexSync(
       "SELECT * FROM codex_accounts WHERE enabled = 1 ORDER BY email ASC, id ASC",
     )
     .all();
-  const [codexCfg, discordWebhook] = await Promise.all([
-    getCodexConfig(env),
-    getMainDiscordWebhook(env),
-  ]);
+  const mainRaw = await store(env).get(SETTINGS_KEY);
+  const main = parseJsonObject(mainRaw);
+  const testModel =
+    typeof main?.codex_test_model === "string" && main.codex_test_model.trim()
+      ? main.codex_test_model.trim()
+      : DEFAULT_CODEX_TEST_MODEL;
   return json({
     ok: true,
     accounts: (res.results || []).map((r: any) => serializeAccountRow(r, true)),
-    config: {
-      ...codexCfg,
-      discord_webhook_url: discordWebhook,
-    },
+    test_model: testModel,
   });
 }
 
@@ -632,17 +660,31 @@ export async function handleCodexStatus(
         return json({ error: "last_run 必须是物件或 null" }, 400);
       }
     }
-    if ("enabled" in u) {
-      sets.push("enabled = ?");
-      params.push(u.enabled ? 1 : 0);
+    if (u.recover_if_ok === true && u.proxy_disabled !== true) {
+      sets.push("proxy_disabled = 0");
+      sets.push("fail_count = 0");
+    } else {
+      if ("proxy_disabled" in u) {
+        sets.push("proxy_disabled = ?");
+        params.push(u.proxy_disabled ? 1 : 0);
+      }
+      if ("fail_count" in u) {
+        sets.push("fail_count = ?");
+        params.push(u.fail_count);
+      }
     }
+    if ("last_used_at" in u) {
+      sets.push("last_used_at = ?");
+      params.push(u.last_used_at);
+    }
+    if (sets.length === 1) continue;
     stmts.push(
       db
         .prepare(`UPDATE codex_accounts SET ${sets.join(", ")} WHERE id = ?`)
         .bind(...params, u.id),
     );
   }
-  await db.batch(stmts);
+  if (stmts.length) await db.batch(stmts);
   return json({ ok: true, updated: stmts.length });
 }
 

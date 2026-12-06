@@ -1,6 +1,6 @@
 # KEY HUB
 
-多 Provider、多 Key × 多 Model 并发测试与轮询转发工具。
+多 Provider、多 Key × 多 Model 并发测试与代理转发工具。
 
 Cloudflare Pages（管理界面、API 与转发网关）+ GitHub Actions（每日定时测试）+ `async_test_keys.py`（并发测试脚本）。
 
@@ -15,7 +15,7 @@ Cloudflare Pages（管理界面、API 与转发网关）+ GitHub Actions（每�
 - **多服务商管理**：支持 OpenAI / Gemini / Anthropic 架构端点，支持启用 / 停用切换与批量勾选。
 - **灵活测试路径**：OpenAI / Anthropic 服务商可配置相对「测试路径」（如 `/v1/chat/completions`、`/v1/messages`），Google 格式自动补全 `/v1beta/models/{model}:generateContent`，兼容官方与各类兼容中转端点。
 - **并发矩阵检测**：独立执行多 Key × 多 Model 测试，判定有效密钥、失败原因、模型健康度、性能指标与思考（Thinking）能力。
-- **轮询转发与请求记录**：通过 `/proxy/{别名}/...` 直接向上游端点轮询转发，自动轮用密钥、失败换钥重试、连续失败达上限自动禁用，并在后台以零首字节阻塞方式记录完整请求／SSE 重组响应至「请求记录」分页（需启用 D1）。
+- **代理转发与请求记录**：通过 `/proxy/{别名}/...` 直接向上游端点代理转发，自动轮用密钥、失败换钥重试、连续失败达上限自动禁用，并在后台以零首字节阻塞方式记录完整请求／SSE 重组响应至「请求记录」分页（需启用 D1）。
 - **定时巡检与通知**：每日定时执行测试并将结果存至 Cloudflare KV 或 D1，完成后自动发送 Discord 通知。
 
 ## 系统流程
@@ -78,7 +78,7 @@ scripts/
 tests/                  全離線回歸測試套件（Node.js + Python）
 async_test_keys.py      每日批量並發檢測腳本
 codex_check.py          Codex 帳號每日巡檢腳本（GHA 用，零第三方依賴）
-.github/workflows/      GitHub Actions 定時工作流（main.yml 測 Key；codex-check.yml 巡檢 Codex）
+.github/workflows/      GitHub Actions 定時工作流（main.yml 統一執行 Codex 巡檢與 API Key 測試並發送通知）
 docs/                   規範快照、擴充計畫與架構決策紀錄（ADR）
 ```
 
@@ -96,8 +96,8 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 1. 将仓库连接至 Cloudflare Pages：**Build command 填 `npm run build`**，构建输出目录填 `public`（Pages 会先 `npm install` 再执行 `scripts/build.mjs`，以 `esbuild` 打包 `src/index.ts` 与 `frontend/main.tsx` 生成部署用的 `public/_worker.js` 与 `public/dist/bundle.js`）。
 2. Dashboard → Environment Variables → 添加 `ADMIN_PASSWORD`。
 3. Dashboard → Functions → 绑定存储后端（二选一）：
-   - **D1 模式（默认，支持轮询转发）**：D1 database bindings → 绑定名称填 `DB`（`STORAGE_BACKEND` 留空或设为 `d1`）。
-   - **KV 模式（仅每日测试，隐藏轮询转发）**：KV namespace bindings → 绑定名称填 `KV_STORE`，并设置环境变量 `STORAGE_BACKEND=kv`。
+   - **D1 模式（默认，支持代理转发）**：D1 database bindings → 绑定名称填 `DB`（`STORAGE_BACKEND` 留空或设为 `d1`）。
+   - **KV 模式（仅每日测试，隐藏代理转发）**：KV namespace bindings → 绑定名称填 `KV_STORE`，并设置环境变量 `STORAGE_BACKEND=kv`。
 
 ### 1.1 存储后端说明（D1 / KV）
 
@@ -121,7 +121,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
   npx wrangler kv bulk put kv-backup.json --namespace-id=<KV_ID> --remote
   ```
 
-### 1.2 轮询转发与请求记录
+### 1.2 代理转发与请求记录
 
 转发功能由 Worker **直接向各服务商 `api_base` 发起连接**（无需配置 Cloudflare AI Gateway），外部调用参数全部在网页右上角「设定」中保存，无需额外配置 Cloudflare 环境变量：
 
@@ -135,8 +135,8 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 使用步骤：
 
-1. **配置服务商与转发别名**：在「来源管理」编辑服务商，填入 `https://` 开头的 `api_base`（仅本机调试允许 `http://127.0.0.1` 或 `http://localhost`；禁止带账号密码、`?query` 或 `#fragment`）并填写「转发别名」（仅限小写英文字母、数字与连字号，全站不可重复；同一 `provider_type + api_base` 不可重复建卡）。设置后卡片标题显示别名；未设别名的服务商不会显示在「轮询转发」清单中，也无法转发或手动测试。只要已设别名，即使在「来源管理」停用该服务商（仅跳过每日自动测试），仍可正常使用「轮询转发」与 `/proxy/{别名}`。
-2. **管理与即时测试（「轮询转发」分页）**：
+1. **配置服务商与转发别名**：在「来源管理」编辑服务商，填入 `https://` 开头的 `api_base`（仅本机调试允许 `http://127.0.0.1` 或 `http://localhost`；禁止带账号密码、`?query` 或 `#fragment`）并填写「转发别名」（仅限小写英文字母、数字与连字号，全站不可重复；同一 `provider_type + api_base` 不可重复建卡）。设置后卡片标题显示别名；未设别名的服务商不会显示在「代理转发」清单中，也无法转发或手动测试。只要已设别名，即使在「来源管理」停用该服务商（仅跳过每日自动测试），仍可正常使用「代理转发」与 `/proxy/{别名}`。
+2. **管理与即时测试（「代理转发」分页）**：
    - 工具列可切换服务商（显示为「别名 (格式)」）、用网址右侧复制按钮复制转发网址、查看「密钥状态」独立绿/红半透明胶囊（每家服务商上限共 999 支密钥，悬停显示有效/无效数量）、从下拉选单（读取自来源管理的 Models）选择探测模型，并在工具列第二行右侧提供「测试有效密钥」／「测试无效密钥」／「恢复所有密钥」批量操作按钮。分页控件（`<`／页码输入框（支持滚轮）／`>`）位于卡片网格下方靠右，仅在该服务商拥有 10 支以上密钥时显示；末页只显示实际的密钥卡片、不补占位卡，换页钮位置固定不随末页上移（以留白补足高度差）。
    - 按下测试按钮时，所选测试模型会以 SQLite JSON1 原子写入独立键 `proxy_test_models`（仅切换下拉选单不写库，且不改动 `app_settings` 版本号）；批量测试并发执行探测后统一以单次批量交易写回 D1。
    - 下方每把密钥一张卡片（每页最多 9 把），实时显示秒级「最近使用」（`1 秒前`～`59 秒前`，之后按分钟／小时／天累计）与连续失败次数，并支持单把「测试」（非流式探测 `"only reply 1."`，失败会计数并可能禁用，**成功会立即归零失败次数并解除禁用**；点击进行中提示的 `×` 或切换分页会立即中止测试）、手动「禁用」或「恢复」。
@@ -154,7 +154,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 转发密码支持通过 `Authorization: Bearer`、`x-api-key` 或 `x-goog-api-key` 传递；携带 `ADMIN_PASSWORD` 一律返回 401。
 
-> 必须已在网页「设定」填好 `代理转发密钥`（且 `STORAGE_BACKEND=d1`），`/proxy/*`、「轮询转发」与「请求记录」才会启用，否则回传 503 提示所缺配置。
+> 必须已在网页「设定」填好 `代理转发密钥`（且 `STORAGE_BACKEND=d1`），`/proxy/*`、「代理转发」与「请求记录」才会启用，否则回传 503 提示所缺配置。
 
 ### 1.3 来源管理的密钥工具
 
@@ -167,11 +167,11 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 ### 1.4 Codex 帐号管理（需 D1）
 
-仅于 `STORAGE_BACKEND=d1` 时显示，通过顶部栏「设定」左侧的 `API Key` / `Codex 账号` 切换器进入（切换后「失效密钥」与「轮询转发」分页不可点击），共用「来源管理」、「测试结果」与「应用设定」（完整设计见 `docs/codex-integration-plan-1205.md`）：
+仅于 `STORAGE_BACKEND=d1` 时显示，通过顶部栏「设定」左侧的 `API Key` / `Codex 账号` 切换器在「来源管理」「测试结果」之间切换（切到 Codex 模式时「失效密钥」分页不可点击；在「代理转发」「请求记录」页切换器两边均不选且禁用；在「失效密钥」页切换器固定为变灰的 `API Key`），完整设计见 `docs/codex-integration-plan-1205.md`：
 
-1. **来源管理（Codex 账号）**：卡片布局管理账号启用状态与到期时间；右上角提供「全部导出」「启用选中」「停用选中」「导入账号」（CPA 格式 `.json`，单笔物件或阵列皆可，以 `account_id` 去重 upsert）。也可由本地代理 OAuth 登入后自动上传。
-2. **每日巡检与测试结果**：`.github/workflows/codex-check.yml` 每日 UTC 00:00 自动执行 `codex_check.py`（零依赖，无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`）：查额度 → 窗口未开始倒数才送 hi → 结果写回面板；手动 `workflow_dispatch` 依「应用设定」中的 `Codex 手动巡检模式`（仅查额度／查额度＋送 hi），且直接共用主设定中的 Discord Webhook URL。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
-3. **统一启用与停用**：启用中的账号同时参与每日巡检与本地代理；本地代理遇 429 或连续失败达门槛时自动写入停用（`enabled = false`），可于「来源管理 → Codex 账号」勾选后手动「启用选中」恢复。
+1. **来源管理（Codex 账号）**：卡片布局管理账号启用状态（`enabled`）与到期时间；右上角提供「启用选中」「停用选中」「导入账号」（CPA 格式 `.json`，单笔物件或阵列皆可，以 `account_id` 去重 upsert），下方工具列提供可编辑的每日巡检「测试模型」（默认 `gpt-6-luna`）与「全部导出」。也可由本地代理 OAuth 登入后自动上传。另为防止冲突，一般 API Key 供应商禁止将转发别名设为保留名 `codex`。
+2. **每日巡检与测试结果**：合并进 `.github/workflows/main.yml` 每日 UTC 00:00（及手动 `workflow_dispatch`）统一执行 `codex_check.py` 与 `async_test_keys.py`（无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`；KV 模式或无启用账号时自动跳过）：查额度 → 窗口未开始倒数才用已设定的测试模型发送极简保活讯息（与 API Key 探测统一使用 `"only reply 1."`）→ 结果写回面板，最后由 `main.yml` 统一发送一则极简 Discord 通知（`✅ 测试完成` / `❌ 测试失败或被取消`）。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
+3. **两层独立状态与代理转发整合**：来源管理的 `enabled` 决定是否纳入每日巡检与转发池；「代理转发」与「请求记录」跨模式共用供应商清单——只要有至少 1 个启用账号，供应商下拉就会出现 `codex` 并固定排在首位（「请求记录」中排在「全部」正下方并直接显示为 `codex`；「代理转发」选中后工具列第二行显示可编辑的「本地端口」，默认 `8787`，实时联动显示 `http://127.0.0.1:<port>/v1/responses`，并支持单卡禁用／恢复及一键恢复全部）。本地代理遇 `429`（单次即触发）或连续失败达门槛时仅标为转发禁用（`proxy_disabled = true`），不动来源启用状态；次日 GHA 巡检成功且仍有可用额度时会自动恢复禁用状态，巡检失败则不禁用（与 API Key 逻辑完全一致）。
 
 ### 2. 配置 GitHub Actions 与填写设定
 
@@ -200,7 +200,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 # 1. 本地运行单服务商检测（不上传 Pages，结果写至 async_test_results.json；Ctrl+C 可保存 checkpoint.json 续跑）
 pip install aiohttp && python async_test_keys.py
 
-# 2. 本地启动 Pages（KV 模式）或带本地 D1 调试轮询转发
+# 2. 本地启动 Pages（KV 模式）或带本地 D1 调试代理转发
 npm run dev       # 默认绑定 STORAGE_BACKEND=kv
 npm run dev:d1    # 本地 D1（需在根目录 .dev.vars 配置 ADMIN_PASSWORD；代理转发密钥在前端「设定」中填写）
 

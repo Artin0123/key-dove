@@ -21,8 +21,6 @@ export const DEFAULT_HI_MODEL = "gpt-6-luna";
 export const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** refreshing_until 原子租約長度 */
 export const REFRESH_LEASE_MS = 20_000;
-/** codex 設定存於 store 表的單一 key */
-export const CODEX_CONFIG_KEY = "codex_config";
 
 /** refresh token 已無法使用的錯誤訊息（refresh_token_reused 需特別處理） */
 const INVALID_GRANT_PATTERN =
@@ -220,23 +218,6 @@ export function toCpa(row: any): any {
   };
   if (row.plan_type) out.plan_type = row.plan_type;
   return out;
-}
-
-// ── Codex 設定（store 表單一 key）──────────────────────────────────────────
-
-export interface CodexConfig {
-  manual_mode: "hi" | "usage";
-}
-
-export const DEFAULT_CODEX_CONFIG: CodexConfig = {
-  manual_mode: "usage",
-};
-
-export function normalizeCodexConfig(raw: any): CodexConfig {
-  const c = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
-  return {
-    manual_mode: c.manual_mode === "hi" ? "hi" : "usage",
-  };
 }
 
 // ── Token 刷新（雲端集中執行；auth.openai.com 可由 Edge 直連）──────────────

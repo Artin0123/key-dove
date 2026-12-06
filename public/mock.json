@@ -38,7 +38,9 @@
     "discord_webhook_url": "https://discord.com/api/webhooks/000000000000000000/mock-token",
     "proxy_password": "mock-proxy-password",
     "proxy_fail_threshold": 3,
-    "proxy_max_retries": 3
+    "proxy_max_retries": 3,
+    "codex_local_port": 8787,
+    "codex_test_model": "gpt-6-luna"
   },
   "results": {
     "ce4008e337b7d8b2327c88b25ae68dc85c524551fca57d085a022d525bf64e32": {
@@ -1629,6 +1631,9 @@
       "plan_type": "plus",
       "expires_at": 1797415200000,
       "enabled": true,
+      "proxy_disabled": false,
+      "fail_count": 0,
+      "last_used_at": 1796515500000,
       "usage": {
         "fetchedAt": 1796551200,
         "planType": "plus",
@@ -1665,7 +1670,10 @@
       "account_id": "acct-bbbb2222",
       "plan_type": "pro",
       "expires_at": 1797415200000,
-      "enabled": false,
+      "enabled": true,
+      "proxy_disabled": true,
+      "fail_count": 1,
+      "last_used_at": 1796515560000,
       "usage": {
         "fetchedAt": 1796551200,
         "planType": "pro",
@@ -1703,6 +1711,9 @@
       "plan_type": "free",
       "expires_at": 1797415200000,
       "enabled": false,
+      "proxy_disabled": false,
+      "fail_count": 0,
+      "last_used_at": 0,
       "usage": null,
       "usage_error": "401 unauthorized",
       "last_run": null,

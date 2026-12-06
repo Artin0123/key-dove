@@ -1,4 +1,4 @@
-import { useRef, useState } from "preact/hooks";
+import { useEffect, useRef, useState } from "preact/hooks";
 import { api } from "../api";
 import { CopyButton } from "./CopyButton";
 import { showProxyToast } from "../toast";
@@ -11,20 +11,30 @@ import type {
 export type SourceMode = "apikey" | "codex";
 
 export interface CodexModeSwitchProps {
-  mode: SourceMode;
+  mode: SourceMode | null;
+  disabled?: boolean;
   onChange: (mode: SourceMode) => void;
 }
 
-export function CodexModeSwitch({ mode, onChange }: CodexModeSwitchProps) {
+export function CodexModeSwitch({
+  mode,
+  disabled = false,
+  onChange,
+}: CodexModeSwitchProps) {
   return (
-    <div class="codex-mode-switch" role="tablist" aria-label="模式切换">
+    <div
+      class={`codex-mode-switch${disabled ? " codex-mode-switch--disabled" : ""}`}
+      role="tablist"
+      aria-label="模式切换"
+    >
       <button
         key="apikey"
         type="button"
         role="tab"
+        disabled={disabled}
         aria-selected={mode === "apikey"}
         class={`codex-mode-btn ${mode === "apikey" ? "active" : ""}`}
-        onClick={() => onChange("apikey")}
+        onClick={() => !disabled && onChange("apikey")}
       >
         API Key
       </button>
@@ -32,9 +42,10 @@ export function CodexModeSwitch({ mode, onChange }: CodexModeSwitchProps) {
         key="codex"
         type="button"
         role="tab"
+        disabled={disabled}
         aria-selected={mode === "codex"}
         class={`codex-mode-btn ${mode === "codex" ? "active" : ""}`}
-        onClick={() => onChange("codex")}
+        onClick={() => !disabled && onChange("codex")}
       >
         Codex 账号
       </button>
@@ -162,9 +173,13 @@ function usageRows(a: CodexAccount) {
 
 // ── 来源管理 → Codex 账号视图 ────────────────────────────────────────────────
 
+const DEFAULT_CODEX_TEST_MODEL = "gpt-6-luna";
+
 export interface CodexSourcesViewProps {
   accounts: CodexAccount[];
   loaded: boolean;
+  testModel?: string;
+  onSaveTestModel?: (model: string) => Promise<any>;
   onReload: () => Promise<void> | void;
   onToast?: typeof showProxyToast;
 }
@@ -172,11 +187,32 @@ export interface CodexSourcesViewProps {
 export function CodexSourcesView({
   accounts,
   loaded,
+  testModel = DEFAULT_CODEX_TEST_MODEL,
+  onSaveTestModel,
   onReload,
   onToast = showProxyToast,
 }: CodexSourcesViewProps) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const savedModel = (testModel || "").trim() || DEFAULT_CODEX_TEST_MODEL;
+  const [modelDraft, setModelDraft] = useState<string>(savedModel);
+
+  useEffect(() => {
+    setModelDraft(savedModel);
+  }, [savedModel]);
+
+  const commitTestModel = async () => {
+    const next = modelDraft.trim() || DEFAULT_CODEX_TEST_MODEL;
+    setModelDraft(next);
+    if (next === savedModel || !onSaveTestModel) return;
+    try {
+      await onSaveTestModel(next);
+      onToast(`已保存测试模型 ${next}`, { type: "ok" });
+    } catch (err: any) {
+      setModelDraft(savedModel);
+      onToast(err?.message || "保存测试模型失败", { type: "fail" });
+    }
+  };
 
   const selectedIds = [...selected];
   const hasSelected = selectedIds.length > 0;
@@ -279,15 +315,6 @@ export function CodexSourcesView({
             }}
           />
           <button
-            id="codex-export-btn"
-            type="button"
-            class="btn btn-secondary"
-            disabled={accounts.length === 0}
-            onClick={handleExportAll}
-          >
-            全部导出
-          </button>
-          <button
             id="codex-enable-btn"
             type="button"
             class="btn btn-secondary"
@@ -324,6 +351,45 @@ export function CodexSourcesView({
           >
             导入账号
           </button>
+        </div>
+      </div>
+
+      <div class="proxy-toolbar" id="codex-toolbar">
+        <div class="proxy-toolbar-row proxy-toolbar-row--model">
+          <div class="proxy-model-group">
+            <label class="proxy-model-label" for="codex-test-model">
+              测试模型
+            </label>
+            <input
+              id="codex-test-model"
+              type="text"
+              class="input-text proxy-model-select"
+              placeholder={DEFAULT_CODEX_TEST_MODEL}
+              spellcheck={false}
+              value={modelDraft}
+              onInput={(e) =>
+                setModelDraft((e.target as HTMLInputElement).value)
+              }
+              onBlur={commitTestModel}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  (e.currentTarget as HTMLInputElement).blur();
+                }
+              }}
+            />
+          </div>
+
+          <div class="proxy-action-group">
+            <button
+              id="codex-export-btn"
+              type="button"
+              class="btn btn-secondary btn-sm"
+              disabled={accounts.length === 0}
+              onClick={handleExportAll}
+            >
+              全部导出
+            </button>
+          </div>
         </div>
       </div>
 

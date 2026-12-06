@@ -3535,7 +3535,7 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.ok(exported.expired);
 });
 
-test("codex enabled/delete batch ops, partial status updates, and sync returns only enabled accounts with tokens", async () => {
+test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, and sync returns only enabled accounts with tokens", async () => {
   const env = makeEnv();
   await importCpa(env, [
     cpaItem({ account_id: "acct-a", email: "a@example.com" }),
@@ -3547,7 +3547,7 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
   assert.equal(list.length, 2);
   const [a, b] = list;
 
-  // 批次停用 a（GHA 不再巡检）
+  // 批次停用 a（来源管理总开关：GHA 不再巡检，不进入轮询转发）
   const off = await asJson(
     await request(env, "/api/codex/accounts/enabled", {
       method: "POST",
@@ -3557,7 +3557,7 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
   );
   assert.equal(off.data.ok, true);
 
-  // 本地代理低频事件：失败达门槛直接将 enabled 设为 false 并写回错误摘要
+  // 本地代理遇 429：只标 proxy_disabled=true + fail_count=1，不动来源管理的 enabled
   const status = await asJson(
     await request(env, "/api/codex/status", {
       method: "POST",
@@ -3566,6 +3566,9 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
         updates: [
           {
             id: b.id,
+            proxy_disabled: true,
+            fail_count: 1,
+            last_used_at: 1765000123000,
             usage_error: "429 rate limited",
             usage: {
               fetchedAt: 1765000000,
@@ -3587,62 +3590,107 @@ test("codex enabled/delete batch ops, partial status updates, and sync returns o
   );
   assert.equal(status.data.ok, true);
 
-  // sync 只回 enabled=1 帐号，且附完整 token 供 GHA / 本地代理使用
+  // sync 只回 enabled=1 帐号，附完整 token 与 proxy_disabled / fail_count 状态
   const sync = (await asJson(
     await request(env, "/api/codex/sync", { headers: adminHeaders() }),
   )).data;
   assert.equal(sync.accounts.length, 1);
   assert.equal(sync.accounts[0].account_id, "acct-b");
   assert.equal(sync.accounts[0].access_token, "old-access-token");
+  assert.equal(sync.accounts[0].enabled, true);
+  assert.equal(sync.accounts[0].proxy_disabled, true);
+  assert.equal(sync.accounts[0].fail_count, 1);
+  assert.equal(sync.accounts[0].last_used_at, 1765000123000);
   assert.deepEqual(sync.accounts[0].usage.windows[0].name, "primary");
-  assert.equal(sync.config.manual_mode, "usage");
-  assert.equal(sync.config.discord_webhook_url, "");
 
-  // 更新 Codex 手动巡检模式 + 主设定 Discord Webhook -> /api/codex/sync 统一读回
-  const savedSettings = await postSettings(env, [], {
-    discord_webhook_url: "https://discord.com/api/webhooks/1/abc",
-  });
-  assert.equal(savedSettings.status, 200);
-  const putCfg = await asJson(
-    await request(env, "/api/codex/config", {
-      method: "PUT",
-      headers: adminHeaders(),
-      body: JSON.stringify({ manual_mode: "hi" }),
-    }),
-  );
-  assert.equal(putCfg.status, 200);
-  assert.deepEqual(putCfg.data.config, { manual_mode: "hi" });
-  const syncAfterCfg = (await asJson(
-    await request(env, "/api/codex/sync", { headers: adminHeaders() }),
-  )).data;
-  assert.equal(syncAfterCfg.config.manual_mode, "hi");
-  assert.equal(
-    syncAfterCfg.config.discord_webhook_url,
-    "https://discord.com/api/webhooks/1/abc",
-  );
-
-  // 模拟本地代理因连续失败自动停用 b（enabled=false）
+  // GHA 巡检成功（recover_if_ok: true）→ 自动恢复 proxy_disabled=false, fail_count=0
   await request(env, "/api/codex/status", {
     method: "POST",
     headers: adminHeaders(),
-    body: JSON.stringify({ updates: [{ id: b.id, enabled: false }] }),
+    body: JSON.stringify({
+      updates: [{ id: b.id, usage_error: null, recover_if_ok: true }],
+    }),
   });
-  const rowB = (await asJson(
+  const recoveredByGha = (await asJson(
     await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
   )).data.accounts.find((r) => r.id === b.id);
-  assert.equal(rowB.enabled, false);
-  assert.equal(rowB.usage_error, "429 rate limited");
+  assert.equal(recoveredByGha.enabled, true);
+  assert.equal(recoveredByGha.proxy_disabled, false);
+  assert.equal(recoveredByGha.fail_count, 0);
 
-  // 面板手动重新启用 b
-  await request(env, "/api/codex/accounts/enabled", {
+  // GHA 巡检失败（不带 recover_if_ok）→ 绝不禁用 proxy_disabled 也不改 enabled
+  await request(env, "/api/codex/status", {
     method: "POST",
     headers: adminHeaders(),
-    body: JSON.stringify({ ids: [b.id], enabled: true }),
+    body: JSON.stringify({
+      updates: [{ id: b.id, usage_error: "502 bad gateway" }],
+    }),
   });
-  const recovered = (await asJson(
+  const afterGhaFail = (await asJson(
     await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
   )).data.accounts.find((r) => r.id === b.id);
-  assert.equal(recovered.enabled, true);
+  assert.equal(afterGhaFail.enabled, true);
+  assert.equal(afterGhaFail.proxy_disabled, false);
+  assert.equal(afterGhaFail.usage_error, "502 bad gateway");
+
+  // 轮询转发手动单卡禁用 + 一键恢复全部
+  const manualDis = await asJson(
+    await request(env, "/api/codex/proxy/disable", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ id: b.id }),
+    }),
+  );
+  assert.equal(manualDis.status, 200);
+  assert.equal(manualDis.data.account.proxy_disabled, true);
+
+  const recAll = await asJson(
+    await request(env, "/api/codex/proxy/recover", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({ all: true }),
+    }),
+  );
+  assert.equal(recAll.status, 200);
+  assert.equal(recAll.data.recovered, 1);
+
+  const afterRecAll = (await asJson(
+    await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+  )).data.accounts.find((r) => r.id === b.id);
+  assert.equal(afterRecAll.proxy_disabled, false);
+  assert.equal(afterRecAll.fail_count, 0);
+
+  // 保留别名 "codex" 在一般 API Key 供应商设定中被拦截
+  const reservedAliasRes = await postSettings(env, [
+    {
+      provider_type: "openai",
+      api_base: "https://api.openai.com",
+      alias: "codex",
+      test_path: "/v1/chat/completions",
+      api_keys: ["sk-test-1234567890"],
+      models: ["gpt-4o"],
+    },
+  ]);
+  assert.equal(reservedAliasRes.status, 400);
+  assert.match(reservedAliasRes.data.error, /保留/);
+
+  // Codex 本地端口与巡检测试模型设定：合法值保存成功，越界端口被拦截，sync 带出 test_model
+  const badPort = await postSettings(env, [], { codex_local_port: 70000 });
+  assert.equal(badPort.status, 400);
+  const okPort = await postSettings(env, [], {
+    codex_local_port: 9876,
+    codex_test_model: "gpt-5.4-mini",
+  });
+  assert.equal(okPort.status, 200);
+  const gotSettings = (await asJson(
+    await request(env, "/api/settings", { headers: adminHeaders() }),
+  )).data.settings;
+  assert.equal(gotSettings.codex_local_port, 9876);
+  assert.equal(gotSettings.codex_test_model, "gpt-5.4-mini");
+  const syncModel = (await asJson(
+    await request(env, "/api/codex/sync", { headers: adminHeaders() }),
+  )).data;
+  assert.equal(syncModel.test_model, "gpt-5.4-mini");
 
   // 批次删除
   const del = await asJson(
