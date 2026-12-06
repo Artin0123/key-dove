@@ -153,7 +153,7 @@ export function LogsTab({
         const keyVal = isCodexLog(l)
           ? l.api_key || l.key_masked || l.key || ""
           : l.key_masked ||
-            (l.api_key ? maskKey(l.api_key) : l.key ? maskKey(l.key) : "");
+          (l.api_key ? maskKey(l.api_key) : l.key ? maskKey(l.key) : "");
         const time = Number(l.ts || l.timestamp || l.created_at || 0);
 
         if (filterAlias && alias !== filterAlias) return false;
@@ -324,7 +324,7 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--key">
-          <span class="field-label">密钥或账号</span>
+          <span class="field-label">密钥或账号搜寻</span>
           <input
             type="search"
             id="logs-f-key"
@@ -403,11 +403,11 @@ export function LogsTab({
                   const keyMask = isCodex
                     ? log.api_key || log.key_masked || log.key || ""
                     : log.key_masked ||
-                      (log.api_key
-                        ? maskKey(log.api_key)
-                        : log.key
-                          ? maskKey(log.key)
-                          : "");
+                    (log.api_key
+                      ? maskKey(log.api_key)
+                      : log.key
+                        ? maskKey(log.key)
+                        : "");
                   const plainKey = isCodex ? "" : resolveLogPlainKey(log, providers);
                   const dur =
                     log.duration_ms ?? log.latency_ms ?? log.ttfb_ms;
@@ -456,11 +456,11 @@ export function LogsTab({
                                 onResolveValue={
                                   !plainKey && log.id
                                     ? async () => {
-                                        const res = await api.getProxyLogDetail(
-                                          log.id!,
-                                        );
-                                        return res?.log?.api_key || keyMask;
-                                      }
+                                      const res = await api.getProxyLogDetail(
+                                        log.id!,
+                                      );
+                                      return res?.log?.api_key || keyMask;
+                                    }
                                     : undefined
                                 }
                                 title="复制 KEY"
@@ -555,15 +555,15 @@ export function LogsTab({
             const userAgent = selectedLog.user_agent || "-";
             const keyMasked = isCodexDetail
               ? selectedLog.api_key ||
-                selectedLog.key_masked ||
-                selectedLog.key ||
-                "-"
+              selectedLog.key_masked ||
+              selectedLog.key ||
+              "-"
               : selectedLog.key_masked ||
-                (selectedLog.api_key
-                  ? maskKey(selectedLog.api_key)
-                  : selectedLog.key
-                    ? maskKey(selectedLog.key)
-                    : "-");
+              (selectedLog.api_key
+                ? maskKey(selectedLog.api_key)
+                : selectedLog.key
+                  ? maskKey(selectedLog.key)
+                  : "-");
             const plainKey = isCodexDetail
               ? ""
               : resolveLogPlainKey(selectedLog, providers);
