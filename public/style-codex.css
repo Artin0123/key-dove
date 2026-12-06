@@ -80,6 +80,10 @@
     vertical-align: middle;
 }
 
+.codex-results-table tbody td {
+    height: 4.05rem;
+}
+
 .data-table th.codex-email-col,
 .data-table td.codex-email-col {
     width: 13.5rem;

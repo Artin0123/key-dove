@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect } from "preact/hooks";
+import { useState, useRef, useEffect, useLayoutEffect } from "preact/hooks";
 import type { ComponentChildren, VNode } from "preact";
 import { SELECT_ARROW_SVG } from "./Icons";
 
@@ -63,34 +63,53 @@ export function CustomSelect({
     const rect = triggerRef.current.getBoundingClientRect();
     const gap = 4;
     const margin = 12;
-    const spaceBelow = window.innerHeight - rect.bottom - margin;
-    const spaceAbove = rect.top - margin;
+
+    const vv = window.visualViewport;
+    const vpTop = vv ? vv.offsetTop : 0;
+    const vpBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const vpLeft = vv ? vv.offsetLeft : 0;
+    const vpRight = vv ? vv.offsetLeft + vv.width : window.innerWidth;
+
+    const inModal = !!triggerRef.current.closest(".modal-panel, dialog");
+    const topbar = !inModal ? document.querySelector(".topbar") : null;
+    const topbarBottom = topbar ? Math.max(0, topbar.getBoundingClientRect().bottom) : 0;
+    const minTop = Math.max(vpTop + margin, topbarBottom + gap);
+    const maxBottom = vpBottom - margin;
+
+    const spaceBelow = Math.max(0, maxBottom - rect.bottom);
+    const spaceAbove = Math.max(0, rect.top - minTop);
     const openUp = spaceBelow < 180 && spaceAbove > spaceBelow;
-    const maxH = Math.max(
-      120,
-      Math.min(256, openUp ? spaceAbove - gap : spaceBelow - gap),
-    );
+    const avail = (openUp ? spaceAbove : spaceBelow) - gap;
+    const maxH = Math.max(48, Math.min(256, avail));
+
+    const width = Math.min(rect.width, Math.max(120, vpRight - vpLeft - margin * 2));
+    const left = Math.max(vpLeft + margin, Math.min(rect.left, vpRight - margin - width));
 
     const style: Record<string, string> = {
-      width: `${rect.width}px`,
-      left: `${rect.left}px`,
+      width: `${width}px`,
+      left: `${left}px`,
       maxHeight: `${maxH}px`,
     };
 
     if (openUp) {
       const measured = menuRef.current?.scrollHeight || maxH;
       const actualH = Math.min(measured, maxH);
-      style.top = `${Math.max(margin, rect.top - gap - actualH)}px`;
+      style.top = `${Math.max(minTop, rect.top - gap - actualH)}px`;
     } else {
-      style.top = `${rect.bottom + gap}px`;
+      style.top = `${Math.min(Math.max(minTop, maxBottom - maxH), rect.bottom + gap)}px`;
     }
 
     setMenuStyle(style);
   };
 
+  useLayoutEffect(() => {
+    if (isOpen) {
+      updateMenuPosition();
+    }
+  }, [isOpen, options.length]);
+
   const openMenu = () => {
     if (disabled) return;
-    updateMenuPosition();
     setIsOpen(true);
     const selIdx = options.findIndex((o) => String(o.value) === String(value));
     setActiveIndex(selIdx >= 0 ? selIdx : 0);
@@ -146,15 +165,24 @@ export function CustomSelect({
       }
     };
 
+    const vv = window.visualViewport;
+    const handleViewportChange = () => {
+      updateMenuPosition();
+    };
+
     document.addEventListener("click", handleOutsideClick);
     window.addEventListener("scroll", handleScroll, true);
     window.addEventListener("resize", handleResize);
+    vv?.addEventListener("resize", handleViewportChange);
+    vv?.addEventListener("scroll", handleViewportChange);
     menu?.addEventListener("wheel", handleMenuWheel, { passive: false });
 
     return () => {
       document.removeEventListener("click", handleOutsideClick);
       window.removeEventListener("scroll", handleScroll, true);
       window.removeEventListener("resize", handleResize);
+      vv?.removeEventListener("resize", handleViewportChange);
+      vv?.removeEventListener("scroll", handleViewportChange);
       menu?.removeEventListener("wheel", handleMenuWheel);
     };
   }, [isOpen]);

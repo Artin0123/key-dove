@@ -7,10 +7,12 @@
 
     .workspace {
         padding: 1.25rem 1rem;
+        padding-bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
     }
 
     .topbar {
         padding: 0.75rem 1rem;
+        padding-top: calc(0.75rem + env(safe-area-inset-top, 0px));
         gap: 0.5rem;
     }
 
@@ -296,8 +298,6 @@
         border-radius: var(--radius);
         align-self: center;
         max-height: calc(100dvh - 4rem);
-        max-height: calc(100vh - 4rem);
-        /* fallback for browsers w/o dvh */
     }
 
     .modal-overlay {
