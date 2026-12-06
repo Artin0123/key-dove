@@ -4,7 +4,9 @@
 跨執行緒一律透過 queue + root.after() 更新 UI。
 """
 
+from concurrent.futures import ThreadPoolExecutor
 import ctypes
+import ctypes.wintypes
 import os
 import queue
 import threading
@@ -43,12 +45,19 @@ def apply_windows_dpi() -> None:
 
 
 def apply_dark_titlebar(root: tk.Tk) -> None:
-    """原生深色標題列（DWMWA_USE_IMMERSIVE_DARK_MODE = 20）。"""
+    """原生深色標題列（Win10/11 DWMWA_USE_IMMERSIVE_DARK_MODE；Win11 順帶對齊視窗底色）。"""
     try:
         root.update_idletasks()
+        hwnd = ctypes.wintypes.HWND(int(root.frame(), 0))
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
         value = ctypes.c_int(1)
-        ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            int(root.frame()), 20, ctypes.byref(value), ctypes.sizeof(value))
+        if dwm(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)) != 0:
+            dwm(hwnd, 19, ctypes.byref(value), ctypes.sizeof(value))
+        # Win11 (22000+) 對齊 BG (#0f172a → BGR 0x002a170f) 與 FG (#e2e8f0 → 0x00f0e8e2)；Win10 安全忽略
+        caption_bg = ctypes.c_int(0x002a170f)
+        caption_fg = ctypes.c_int(0x00f0e8e2)
+        dwm(hwnd, 35, ctypes.byref(caption_bg), ctypes.sizeof(caption_bg))
+        dwm(hwnd, 36, ctypes.byref(caption_fg), ctypes.sizeof(caption_fg))
     except Exception:
         pass
 
@@ -92,6 +101,7 @@ class App:
         self.proxy_ctx = proxy_ctx
         self.busy = False
         self.proxy_ok: bool | None = None
+        self._usage_gen = 0
         self.ui_queue: queue.Queue = queue.Queue()
 
         root.title("codex-proxy")
@@ -260,7 +270,7 @@ class App:
         try:
             accounts, model = self.hub.sync()
         except Exception as err:
-            self.put("error", f"同步雲端失败：{err}")
+            self.put("error", f"同步雲端失敗：{err}")
             return
         with self.manager.lock:
             previous = self.manager.active_id
@@ -271,31 +281,47 @@ class App:
         if model:
             self.put("models", model)
         self.put("refresh")
-        threading.Thread(target=self._usage_worker, daemon=True).start()
+        self.put("busy", False)
+        self._usage_gen += 1
+        gen = self._usage_gen
+        threading.Thread(target=self._usage_worker, args=(gen,), daemon=True).start()
 
-    def _usage_worker(self) -> None:
-        """逐帳號直連 wham/usage 更新本機即時額度（401 先經雲端強制刷新重試一次）。"""
+    def _fetch_one_usage(self, acct, gen: int) -> None:
+        if gen != self._usage_gen:
+            return
+        try:
+            usage = upstream.fetch_usage(acct.access_token, acct.account_id)
+        except RuntimeError as err:
+            if " 401" in str(err) or str(err).startswith("401"):
+                try:
+                    self.manager.ensure_fresh(acct, force=True)
+                    usage = upstream.fetch_usage(acct.access_token, acct.account_id)
+                except Exception:
+                    return
+            else:
+                return
+        except Exception:
+            return
+        if gen != self._usage_gen:
+            return
+        self.manager.set_local_usage(acct.id, usage)
+        self.put("refresh")
+
+    def _usage_worker(self, gen: int = 0) -> None:
+        """小併發直連 wham/usage 更新本機即時額度（401 先經雲端強制刷新重試一次）。"""
         try:
             targets = self.manager.usage_targets()
         except Exception:
             targets = []
-        for acct in targets:
-            try:
-                usage = upstream.fetch_usage(acct.access_token, acct.account_id)
-            except RuntimeError as err:
-                if " 401" in str(err) or str(err).startswith("401"):
-                    try:
-                        self.manager.ensure_fresh(acct, force=True)
-                        usage = upstream.fetch_usage(acct.access_token, acct.account_id)
-                    except Exception:
-                        continue
-                else:
-                    continue
-            except Exception:
-                continue
-            self.manager.set_local_usage(acct.id, usage)
-            self.put("refresh")
-        self.put("busy", False)
+        if not targets:
+            return
+        with ThreadPoolExecutor(max_workers=min(2, len(targets))) as pool:
+            futures = [pool.submit(self._fetch_one_usage, acct, gen) for acct in targets]
+            for fut in futures:
+                try:
+                    fut.result()
+                except Exception:
+                    pass
 
     def on_oauth(self) -> None:
         if self.busy:
@@ -309,23 +335,18 @@ class App:
         try:
             fields = oauth.run_flow(self.hub)
         except oauth.OAuthError as err:
-            self.put("error", f"OAuth 登入失败：{err}")
+            self.put("error", f"OAuth 登入失敗：{err}")
             return
         except Exception as err:
-            self.put("error", f"OAuth 登入失败：{err}")
+            self.put("error", f"OAuth 登入失敗：{err}")
             return
-        self.put("info", f"已上传帐号 {fields.get('email') or fields.get('account_id')}，等待云端生效。")
-        try:
-            accounts, model = self.hub.sync()
-            self.manager.reset_from_sync(accounts)
-            self.put("refresh")
-        except Exception:
-            pass
+        self.put("info", f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端。")
+        self._sync_worker()
 
     def on_set_active(self) -> None:
         selected = self.tree.focus()
         if not selected:
-            messagebox.showinfo("codex-proxy", "请先在清单中点选一个帐号。")
+            messagebox.showinfo("codex-proxy", "請先在清單中點選一個帳號。")
             return
         with self.manager.lock:
             acct = self.manager.accounts.get(selected)

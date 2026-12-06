@@ -28,6 +28,34 @@ export interface LogsTabProps {
 }
 
 const LOGS_PAGE_SIZE = 10;
+const CODEX_UPSTREAM_URL = "https://chatgpt.com/backend-api/codex/responses";
+
+function isCodexLog(log: ProxyLogRecord | null | undefined): boolean {
+  if (!log) return false;
+  const alias = String(log.alias || log.provider_alias || "").trim();
+  return alias === "codex" || log.provider_type === "codex";
+}
+
+function formatLogRoute(log: ProxyLogRecord): string {
+  const method = log.method || "POST";
+  const path = log.path || "";
+  if (isCodexLog(log)) {
+    return `${method} ${path || "/v1/responses"}`;
+  }
+  const alias = log.alias || log.provider_alias || "";
+  return `${method} /proxy/${alias}${path}`;
+}
+
+function formatLogProviderLabel(
+  alias?: string | null,
+  providerType?: string | null,
+): string {
+  const a = String(alias || "").trim();
+  const t = String(providerType || "").trim();
+  if (!a && !t) return "-";
+  if (a === "codex" || t === "codex") return "codex";
+  return `${a || "-"} (${t || "-"})`;
+}
 
 function resolveLogUpstreamUrl(
   log: ProxyLogRecord,
@@ -35,6 +63,7 @@ function resolveLogUpstreamUrl(
 ): string {
   if (!log) return "";
   if (log.upstream_url) return log.upstream_url;
+  if (isCodexLog(log)) return CODEX_UPSTREAM_URL;
   const alias = String(log.alias || log.provider_alias || "").trim();
   const path = String(log.path || "");
   const prov = providers.find(
@@ -121,9 +150,10 @@ export function LogsTab({
       logs.filter((l) => {
         const alias = l.alias || l.provider_alias || "";
         const status = l.status ?? l.status_code ?? 0;
-        const keyVal =
-          l.key_masked ||
-          (l.api_key ? maskKey(l.api_key) : l.key ? maskKey(l.key) : "");
+        const keyVal = isCodexLog(l)
+          ? l.api_key || l.key_masked || l.key || ""
+          : l.key_masked ||
+            (l.api_key ? maskKey(l.api_key) : l.key ? maskKey(l.key) : "");
         const time = Number(l.ts || l.timestamp || l.created_at || 0);
 
         if (filterAlias && alias !== filterAlias) return false;
@@ -347,7 +377,7 @@ export function LogsTab({
                     模型
                   </th>
                   <th class="logs-key-col" scope="col">
-                    密钥
+                    {filterAlias === "codex" ? "账号" : "密钥"}
                   </th>
                   <th class="logs-latency-col" scope="col">
                     耗时
@@ -366,17 +396,19 @@ export function LogsTab({
                   const timeTitle = proxyTimeTitle(time) || formatFullTime(time);
                   const status = log.status ?? log.status_code ?? 0;
                   const is2xx = status >= 200 && status < 300;
+                  const isCodex = isCodexLog(log);
                   const alias = log.alias || log.provider_alias || "-";
-                  const routeTitle = `${log.method || "POST"} /proxy/${alias}${log.path || ""}`;
+                  const routeTitle = formatLogRoute(log);
                   const modelText = log.model || "-";
-                  const keyMask =
-                    log.key_masked ||
-                    (log.api_key
-                      ? maskKey(log.api_key)
-                      : log.key
-                        ? maskKey(log.key)
-                        : "");
-                  const plainKey = resolveLogPlainKey(log, providers);
+                  const keyMask = isCodex
+                    ? log.api_key || log.key_masked || log.key || ""
+                    : log.key_masked ||
+                      (log.api_key
+                        ? maskKey(log.api_key)
+                        : log.key
+                          ? maskKey(log.key)
+                          : "");
+                  const plainKey = isCodex ? "" : resolveLogPlainKey(log, providers);
                   const dur =
                     log.duration_ms ?? log.latency_ms ?? log.ttfb_ms;
                   const durText = formatLogLatency(dur);
@@ -418,20 +450,22 @@ export function LogsTab({
                             <code class="dk-key-cell" title={keyMask}>
                               {keyMask}
                             </code>
-                            <CopyButton
-                              value={plainKey || keyMask}
-                              onResolveValue={
-                                !plainKey && log.id
-                                  ? async () => {
-                                      const res = await api.getProxyLogDetail(
-                                        log.id!,
-                                      );
-                                      return res?.log?.api_key || keyMask;
-                                    }
-                                  : undefined
-                              }
-                              title="复制 KEY"
-                            />
+                            {!isCodex && (
+                              <CopyButton
+                                value={plainKey || keyMask}
+                                onResolveValue={
+                                  !plainKey && log.id
+                                    ? async () => {
+                                        const res = await api.getProxyLogDetail(
+                                          log.id!,
+                                        );
+                                        return res?.log?.api_key || keyMask;
+                                      }
+                                    : undefined
+                                }
+                                title="复制 KEY"
+                              />
+                            )}
                           </div>
                         ) : (
                           <span class="na">-</span>
@@ -507,21 +541,32 @@ export function LogsTab({
           }
         >
           {(() => {
+            const isCodexDetail = isCodexLog(selectedLog);
             const time =
               selectedLog.ts || selectedLog.timestamp || selectedLog.created_at;
             const fullTime = proxyTimeTitle(time) || formatLogClock(time);
-            const route = `${selectedLog.method || "POST"} /proxy/${selectedLog.alias || ""}${selectedLog.path || ""}`;
+            const route = formatLogRoute(selectedLog);
             const upstreamUrl =
               resolveLogUpstreamUrl(selectedLog, providers) || "-";
+            const providerLabel = formatLogProviderLabel(
+              selectedLog.alias || selectedLog.provider_alias,
+              selectedLog.provider_type,
+            );
             const userAgent = selectedLog.user_agent || "-";
-            const keyMasked =
-              selectedLog.key_masked ||
-              (selectedLog.api_key
-                ? maskKey(selectedLog.api_key)
-                : selectedLog.key
-                  ? maskKey(selectedLog.key)
-                  : "-");
-            const plainKey = resolveLogPlainKey(selectedLog, providers);
+            const keyMasked = isCodexDetail
+              ? selectedLog.api_key ||
+                selectedLog.key_masked ||
+                selectedLog.key ||
+                "-"
+              : selectedLog.key_masked ||
+                (selectedLog.api_key
+                  ? maskKey(selectedLog.api_key)
+                  : selectedLog.key
+                    ? maskKey(selectedLog.key)
+                    : "-");
+            const plainKey = isCodexDetail
+              ? ""
+              : resolveLogPlainKey(selectedLog, providers);
             const status =
               selectedLog.status ?? selectedLog.status_code ?? "-";
             const statusNum = Number(status);
@@ -570,9 +615,7 @@ export function LogsTab({
                   </div>
                   <div class="logdetail-meta-item">
                     <span class="logdetail-meta-label">供应商 / 格式</span>
-                    <span class="logdetail-meta-val">
-                      {`${selectedLog.alias || "-"} (${selectedLog.provider_type || "-"})`}
-                    </span>
+                    <span class="logdetail-meta-val">{providerLabel}</span>
                   </div>
                   <div class="logdetail-meta-item">
                     <span class="logdetail-meta-label">状态码</span>
@@ -589,10 +632,12 @@ export function LogsTab({
                     </span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">密钥</span>
+                    <span class="logdetail-meta-label">
+                      {isCodexDetail ? "账号" : "密钥"}
+                    </span>
                     <span class="logdetail-meta-val">
                       <span>{keyMasked}</span>
-                      {plainKey && (
+                      {!isCodexDetail && plainKey && (
                         <CopyButton value={plainKey} title="复制 KEY" />
                       )}
                     </span>

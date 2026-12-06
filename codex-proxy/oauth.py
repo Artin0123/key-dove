@@ -121,20 +121,24 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         pass
 
 
-def wait_for_callback(timeout_s: float = OAUTH_WAIT_S, expected_state: str = "") -> str:
+def wait_for_callback(
+    timeout_s: float = OAUTH_WAIT_S,
+    expected_state: str = "",
+    server: _CallbackServer | None = None,
+) -> str:
     """阻塞等待瀏覽器回呼；超時或被拒絕拋 OAuthError。回傳 code。"""
-    server = _CallbackServer(expected_state=expected_state)
+    srv = server if server is not None else _CallbackServer(expected_state=expected_state)
     try:
         deadline = time.monotonic() + timeout_s
-        while server.code is None and server.error is None:
+        while srv.code is None and srv.error is None:
             if time.monotonic() > deadline:
-                raise OAuthError("等待浏览器登录逾时（未收到 callback）")
-            server.handle_request()
-        if server.error:
-            raise OAuthError(f"OpenAI 拒绝授权：{server.error}")
-        return server.code
+                raise OAuthError("等待瀏覽器登入逾時（未收到 callback）")
+            srv.handle_request()
+        if srv.error:
+            raise OAuthError(f"OpenAI 拒絕授權：{srv.error}")
+        return srv.code
     finally:
-        server.server_close()
+        srv.server_close()
 
 
 def exchange_code(code: str, code_verifier: str) -> dict:
@@ -198,16 +202,25 @@ def build_cpa_fields(tokens: dict) -> dict:
 
 
 def run_flow(hub_client) -> dict:
-    """一鍵 OAuth：開瀏覽器 → 等 callback → 換 token → 上傳雲端。回傳上傳欄位。
+    """一鍵 OAuth：先綁定 1455 → 開瀏覽器 → 等 callback → 換 token → 上傳雲端。回傳上傳欄位。
 
-    供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被占用時在綁定階段即報錯。
+    供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被占用時在綁定階段即報錯，
+    不會先開出無效的瀏覽器授權頁，也消除快速回呼競態。
     """
     code_verifier, code_challenge = make_pkce()
     state = secrets.token_urlsafe(32)
     url = build_authorize_url(code_challenge, state=state)
-    if not webbrowser.open(url):
-        raise OAuthError("无法开启浏览器，请手动开启授权页：\n" + url)
-    code = wait_for_callback(expected_state=state)
+    try:
+        server = _CallbackServer(expected_state=state)
+    except OSError as err:
+        raise OAuthError(f"無法監聽 127.0.0.1:{CALLBACK_PORT}（連接埠被占用）：{err}") from err
+    try:
+        if not webbrowser.open(url):
+            raise OAuthError("無法開啟瀏覽器，請手動開啟授權頁：\n" + url)
+    except Exception:
+        server.server_close()
+        raise
+    code = wait_for_callback(expected_state=state, server=server)
     tokens = exchange_code(code, code_verifier)
     fields = build_cpa_fields(tokens)
     hub_client.post_oauth(fields)

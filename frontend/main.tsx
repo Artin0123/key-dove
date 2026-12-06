@@ -286,6 +286,7 @@ export function App() {
           typeof res.proxy_message === "string" ? res.proxy_message : "",
         );
       }
+      await loadCodexAccounts();
     } catch {
       // Transient polling errors are ignored; next tick retries
     } finally {

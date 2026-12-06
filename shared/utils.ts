@@ -164,6 +164,7 @@ export function providerDisplayName(p: any, hostFallback = ""): string {
 export function providerFormatLabel(p: any, hostFallback = ""): string {
   const name = providerDisplayName(p, hostFallback);
   const type = p?.provider_type ? String(p.provider_type) : "";
+  if (name === "codex" || type === "codex") return "codex";
   return type ? `${name} (${type})` : name;
 }
 

@@ -69,3 +69,13 @@ export function runInBackground(ctx: any, promise: Promise<any>): Promise<any> {
   }
   return guarded;
 }
+
+export function extractClientIp(request: Request): string | null {
+  const cfIp = (request.headers.get("cf-connecting-ip") || "").trim();
+  const xffIp = (request.headers.get("x-forwarded-for") || "")
+    .split(",")[0]
+    ?.trim();
+  const realIp = (request.headers.get("x-real-ip") || "").trim();
+  const rawClientIp = cfIp || xffIp || realIp;
+  return rawClientIp ? rawClientIp.slice(0, 128) : null;
+}

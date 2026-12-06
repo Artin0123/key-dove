@@ -4,6 +4,7 @@ import { requireAuth } from "./auth";
 import { ensureSchemaFor } from "./storage";
 import { getSnapshot, getDbState, getLogCleanupEvery } from "./proxy-state";
 import { rejectIfProxyDisabled } from "./proxy-handlers";
+import { RESPONSES_URL } from "./codex";
 
 export const PROXY_LOGS_CAP = 9990;
 export const PROXY_LOGS_PAGE_SIZE = 9990;
@@ -534,6 +535,7 @@ export async function flushProxyWrites(db: any, dbState: any, keyWriteBuilders: 
 }
 
 export function serializeProxyLogSummary(r: any) {
+  const isCodex = r.alias === "codex" || r.provider_type === "codex";
   return {
     id: r.id,
     ts: r.ts,
@@ -547,7 +549,7 @@ export function serializeProxyLogSummary(r: any) {
     ttfb_ms: r.ttfb_ms ?? null,
     duration_ms: r.duration_ms ?? null,
     key_id: r.key_id ?? null,
-    key_masked: r.api_key ? maskKey(r.api_key) : null,
+    key_masked: r.api_key ? (isCodex ? r.api_key : maskKey(r.api_key)) : null,
     colo: r.colo || null,
     error: r.error || null,
   };
@@ -555,6 +557,9 @@ export function serializeProxyLogSummary(r: any) {
 
 export function resolveUpstreamUrlFromSnapshot(snapshot: any, row: any): string | null {
   if (!row) return null;
+  if (row.alias === "codex" || row.provider_type === "codex") {
+    return RESPONSES_URL;
+  }
   const provMeta = snapshot?.providersByAlias?.get(row.alias);
   if (!provMeta || !provMeta.apiBase) return null;
   const path = String(row.path || "");

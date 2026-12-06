@@ -2,11 +2,16 @@
 // 端點契約見 docs/codex-integration-plan-1205.md 第 3.3 / 6.2 節：
 // 驗證沿用 src/auth.ts 的 requireAuth()；驗證層不另建雙套邏輯。
 
-import { json, parseJsonObject } from "./utils";
+import { json, parseJsonObject, extractClientIp } from "./utils";
 import { requireAuth } from "./auth";
 import { store, storageBackendName, ensureSchemaFor, hasD1 } from "./storage";
 import { D1_IN_CHUNK_SIZE, DEFAULT_CODEX_TEST_MODEL, SETTINGS_KEY } from "./settings";
-import { getDbState } from "./proxy-state";
+import {
+  getDbState,
+  bumpStateSeq,
+  stageCodexLastUsed,
+  nowMs,
+} from "./proxy-state";
 import { flushProxyWrites, sanitizeLogBody, summarizeErrorText } from "./proxy-logs";
 import {
   REFRESH_MARGIN_MS,
@@ -114,9 +119,17 @@ export async function handleGetCodexAccounts(
   const res = await db
     .prepare("SELECT * FROM codex_accounts ORDER BY email ASC, id ASC")
     .all();
+  const dbState = getDbState(db);
   return json({
     ok: true,
-    accounts: (res.results || []).map((r: any) => serializeAccountRow(r)),
+    accounts: (res.results || []).map((r: any) => {
+      const out = serializeAccountRow(r);
+      const memUsed = dbState.codexLastUsed.get(r.id);
+      if (typeof memUsed === "number" && memUsed > out.last_used_at) {
+        out.last_used_at = memUsed;
+      }
+      return out;
+    }),
   });
 }
 
@@ -158,6 +171,7 @@ export async function handleCodexSetEnabled(
     );
   }
   await db.batch(stmts);
+  bumpStateSeq(getDbState(db));
   return json({ ok: true });
 }
 
@@ -185,6 +199,12 @@ export async function handleCodexDeleteAccounts(
     ).bind(...chunk),
   );
   await db.batch(stmts);
+  const dbState = getDbState(db);
+  for (const id of parsed.data.ids) {
+    dbState.codexLastUsed.delete(id);
+    dbState.codexLastUsedWritten.delete(id);
+  }
+  bumpStateSeq(dbState);
   return json({ ok: true });
 }
 
@@ -298,6 +318,7 @@ export async function handleCodexImport(
   const db = env.DB;
   await ensureSchemaFor(db);
   const imported = creds.length ? await upsertCodexCredentials(db, creds) : 0;
+  if (imported > 0) bumpStateSeq(getDbState(db));
   return json({ ok: true, imported, errors });
 }
 
@@ -347,6 +368,7 @@ export async function handleCodexProxyDisable(
     .all();
   const row = (res.results || [])[0];
   if (!row) return json({ error: "Not Found" }, 404);
+  bumpStateSeq(getDbState(db));
   return json({ ok: true, account: serializeAccountRow(row) });
 }
 
@@ -378,6 +400,7 @@ export async function handleCodexProxyRecover(
       .bind(now)
       .all();
     const ids = (res.results || []).map((r: any) => r.id);
+    if (ids.length > 0) bumpStateSeq(getDbState(db));
     return json({ ok: true, recovered: ids.length, ids });
   }
   const id = (parsed.data as { id: string }).id;
@@ -390,6 +413,7 @@ export async function handleCodexProxyRecover(
     .all();
   const row = (res.results || [])[0];
   if (!row) return json({ error: "Not Found" }, 404);
+  bumpStateSeq(getDbState(db));
   return json({ ok: true, account: serializeAccountRow(row) });
 }
 
@@ -601,6 +625,7 @@ export async function handleCodexOauth(
   const db = env.DB;
   await ensureSchemaFor(db);
   await upsertCodexCredentials(db, [parsed.credential], true);
+  bumpStateSeq(getDbState(db));
   const row = await db
     .prepare("SELECT id FROM codex_accounts WHERE account_id = ?")
     .bind(parsed.credential.account_id)
@@ -684,7 +709,19 @@ export async function handleCodexStatus(
         .bind(...params, u.id),
     );
   }
-  if (stmts.length) await db.batch(stmts);
+  if (stmts.length) {
+    await db.batch(stmts);
+    const dbState = getDbState(db);
+    for (const u of parsed.data.updates) {
+      if (typeof u.last_used_at === "number" && u.last_used_at > 0) {
+        const prev = dbState.codexLastUsed.get(u.id) ?? 0;
+        if (u.last_used_at > prev) dbState.codexLastUsed.set(u.id, u.last_used_at);
+        const prevW = dbState.codexLastUsedWritten.get(u.id) ?? 0;
+        if (u.last_used_at > prevW) dbState.codexLastUsedWritten.set(u.id, u.last_used_at);
+      }
+    }
+    bumpStateSeq(dbState);
+  }
   return json({ ok: true, updated: stmts.length });
 }
 
@@ -708,12 +745,22 @@ export async function handleCodexLogs(
   const d = parsed.data;
   const db = env.DB;
   await ensureSchemaFor(db);
+  const dbState = getDbState(db);
+
+  const ts =
+    typeof d.ts === "number" && Number.isFinite(d.ts) && d.ts > 0
+      ? d.ts
+      : nowMs();
+  const colo =
+    typeof (request as any).cf?.colo === "string" && (request as any).cf.colo
+      ? (request as any).cf.colo
+      : null;
+  const clientIp = extractClientIp(request);
+  const rawUa = typeof d.user_agent === "string" ? d.user_agent.trim() : "";
+  const userAgent = rawUa ? rawUa.slice(0, 512) : null;
 
   const row = {
-    ts:
-      typeof d.ts === "number" && Number.isFinite(d.ts) && d.ts > 0
-        ? d.ts
-        : Date.now(),
+    ts,
     alias: "codex",
     provider_type: "codex",
     method: d.method,
@@ -725,13 +772,21 @@ export async function handleCodexLogs(
     duration_ms: typeof d.duration_ms === "number" ? d.duration_ms : null,
     key_id: null,
     api_key: d.account_label,
-    colo: null,
-    client_ip: null,
-    user_agent: null,
+    colo,
+    client_ip: clientIp,
+    user_agent: userAgent,
     error: summarizeErrorText(d.error || null),
     req_body: sanitizeLogBody(d.req_body ?? null),
     res_body: sanitizeLogBody(d.res_body ?? null),
   };
-  await flushProxyWrites(db, getDbState(db), [], row);
+
+  const accountId =
+    typeof d.account_id === "string" ? d.account_id.trim() : "";
+  const keyWrites: Array<() => any> = [];
+  if (accountId) {
+    const buildLastUsed = stageCodexLastUsed(db, dbState, accountId, ts);
+    if (buildLastUsed) keyWrites.push(buildLastUsed);
+  }
+  await flushProxyWrites(db, dbState, keyWrites, row);
   return json({ ok: true });
 }

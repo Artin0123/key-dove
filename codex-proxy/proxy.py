@@ -140,21 +140,53 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     # ── /v1/responses 主流程 ────────────────────────────────────────────────
 
-    def _forward_responses(self):
+    def _read_request_body(self) -> bytes:
+        """讀取請求 body：同時支援 Transfer-Encoding: chunked 與 Content-Length。"""
+        te = (self.headers.get("Transfer-Encoding") or "").lower()
+        if "chunked" in te:
+            chunks = bytearray()
+            while True:
+                line = self.rfile.readline()
+                if not line:
+                    raise ValueError("chunked 請求未正常結束")
+                size_str = line.split(b";", 1)[0].strip()
+                try:
+                    size = int(size_str, 16)
+                except ValueError as err:
+                    raise ValueError("無效的 chunk 大小") from err
+                if size == 0:
+                    while True:
+                        trailer = self.rfile.readline()
+                        if not trailer or trailer in (b"\r\n", b"\n"):
+                            break
+                    break
+                data = self.rfile.read(size)
+                if len(data) < size:
+                    raise ValueError("chunked 請求內容不完整")
+                chunks.extend(data)
+                self.rfile.readline()  # 結尾 CRLF
+            return bytes(chunks)
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = 0
         if length <= 0:
-            self._send_json(400, {"error": {"message": "缺少 Content-Length", "type": "proxy_error"}})
+            raise ValueError("缺少 Content-Length")
+        return self.rfile.read(length)
+
+    def _forward_responses(self):
+        try:
+            raw = self._read_request_body()
+        except ValueError as err:
+            self._send_json(400, {"error": {"message": str(err), "type": "proxy_error"}})
             return
-        raw = self.rfile.read(length)
         try:
             body_bytes, model, want_stream = upstream.prepare_request_body(raw)
         except ValueError as err:
             self._send_json(400, {"error": {"message": str(err), "type": "proxy_error"}})
             return
         req_body_log = truncate_log_body(raw.decode("utf-8", "replace"))
+        client_ua = (self.headers.get("User-Agent") or "").strip()[:512] or None
         started = time.perf_counter()
 
         manager = self.ctx.manager
@@ -174,6 +206,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     "ts": now_ms(), "method": "POST", "path": "/v1/responses",
                     "model": model, "stream": want_stream, "status": status,
                     "account_label": last_label or "codex",
+                    "user_agent": client_ua,
                     "error": message,
                     "req_body": req_body_log,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
@@ -211,7 +244,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             entry = {
                 "ts": now_ms(), "method": "POST", "path": "/v1/responses",
                 "model": model, "stream": want_stream, "status": int(out.get("status") or 0),
+                "account_id": acct.id,
                 "account_label": acct.label,
+                "user_agent": client_ua,
                 "error": out.get("error"),
                 "req_body": req_body_log,
                 "res_body": truncate_log_body(out.get("res_body")),

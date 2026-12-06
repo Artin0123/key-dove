@@ -1537,4 +1537,47 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
   assert.match(logsSrc, /if \(a === "codex" && b !== "codex"\) return -1;/);
   assert.match(logsSrc, /if \(rawAlias === "codex"\) return "codex";/);
   assert.ok(textOf(logsRoot).includes("全部"));
+
+  // Codex log row renders unmasked email without copy button, uses "/" format without "(codex)",
+  // and formats route as POST /v1/responses + upstream chatgpt.com/backend-api/codex/responses
+  const codexLogRoot = createMockElement("div");
+  render(
+    h(components.LogsTab, {
+      logs: [
+        {
+          id: 901,
+          ts: Date.now(),
+          alias: "codex",
+          provider_type: "codex",
+          method: "POST",
+          path: "/v1/responses",
+          model: "gpt-6-luna",
+          stream: true,
+          status: 200,
+          duration_ms: 420,
+          ttfb_ms: 120,
+          api_key: "alice@example.com",
+          key_masked: "alice@example.com",
+          user_agent: "OpenAI/Python",
+          client_ip: "127.0.0.1",
+        },
+      ],
+      total: 1,
+      providers: [
+        { alias: "my-oa", provider_type: "openai", api_base: "https://a.example.com", keys: "", models: "" },
+      ],
+      hasEnabledCodex: true,
+      onRefresh: () => {},
+    }),
+    codexLogRoot,
+  );
+  const codexLogText = textOf(codexLogRoot);
+  assert.ok(codexLogText.includes("alice@example.com"));
+  assert.ok(!codexLogText.includes("codex (codex)"));
+  assert.ok(codexLogText.includes("my-oa (openai)"));
+  assert.equal(providerFormatLabel({ alias: "my-oa", provider_type: "openai" }), "my-oa (openai)");
+  assert.equal(providerFormatLabel({ alias: "codex", provider_type: "codex" }), "codex");
+  assert.match(logsSrc, /https:\/\/chatgpt\.com\/backend-api\/codex\/responses/);
+  assert.match(logsSrc, /isCodexDetail \? "账号" : "密钥"/);
+  assert.match(logsSrc, /if \(a === "codex" \|\| t === "codex"\) return "codex";/);
 });

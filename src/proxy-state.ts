@@ -95,6 +95,8 @@ export function getDbState(db: any): any {
       stateSeq: nowMs(),
       logWriteCounter: 0,
       logFacets: null,
+      codexLastUsed: new Map<string, number>(),
+      codexLastUsedWritten: new Map<string, number>(),
     };
     snapshotsByDb.set(db, st);
   }
@@ -321,6 +323,9 @@ export async function loadSnapshotCold(db: any, dbState: any, expectedEpoch = db
       "SELECT id, fp, api_key, last_used_at, fail_count, disabled, updated_at " +
         "FROM key_state ORDER BY id ASC",
     ),
+    db.prepare(
+      "SELECT MAX(updated_at) AS max_u, COUNT(*) AS cnt FROM codex_accounts",
+    ),
   );
   const batchRes = await db.batch(stmts);
   if (needDdl) markSchemaReady(db);
@@ -330,6 +335,8 @@ export async function loadSnapshotCold(db: any, dbState: any, expectedEpoch = db
 
   const storeRows = batchRes[offset]?.results || [];
   const keyRows = batchRes[offset + 1]?.results || [];
+  const codexMetaRow = (batchRes[offset + 2]?.results || [])[0];
+  const codexMarker = `${Number(codexMetaRow?.max_u) || 0}:${Number(codexMetaRow?.cnt) || 0}`;
   const { settings, testModels } = parseStoreBatchRows(storeRows);
   const next = await buildSnapshotFromFullRows(
     db,
@@ -338,6 +345,7 @@ export async function loadSnapshotCold(db: any, dbState: any, expectedEpoch = db
     testModels,
     keyRows,
   );
+  next.codexMarker = codexMarker;
   if (dbState.epoch !== expectedEpoch) {
     return triggerSnapshotRefresh(db, dbState, true);
   }
@@ -365,6 +373,9 @@ export async function refreshSnapshotIncremental(
           "FROM key_state WHERE updated_at >= ? ORDER BY id ASC",
       )
       .bind(since),
+    db.prepare(
+      "SELECT MAX(updated_at) AS max_u, COUNT(*) AS cnt FROM codex_accounts",
+    ),
   ]);
   if (dbState.epoch !== expectedEpoch) {
     return triggerSnapshotRefresh(db, dbState, true);
@@ -372,6 +383,8 @@ export async function refreshSnapshotIncremental(
 
   const storeRows = batchRes[0]?.results || [];
   const deltaRows = batchRes[1]?.results || [];
+  const codexMetaRow = (batchRes[2]?.results || [])[0];
+  const nextCodexMarker = `${Number(codexMetaRow?.max_u) || 0}:${Number(codexMetaRow?.cnt) || 0}`;
   const { settings, testModels } = parseStoreBatchRows(storeRows);
   const nextVer = settingsVersion(settings);
 
@@ -392,6 +405,7 @@ export async function refreshSnapshotIncremental(
       testModels,
       fullRowsRes.results || [],
     );
+    rebuilt.codexMarker = nextCodexMarker;
     if (dbState.epoch !== expectedEpoch) {
       return triggerSnapshotRefresh(db, dbState, true);
     }
@@ -401,6 +415,10 @@ export async function refreshSnapshotIncremental(
   }
 
   let changed = false;
+  if (prev.codexMarker !== nextCodexMarker) {
+    prev.codexMarker = nextCodexMarker;
+    changed = true;
+  }
   if (!deepEqual(prev.testModels, testModels)) {
     prev.testModels = testModels;
     changed = true;
@@ -556,4 +574,38 @@ export function stageProxyKeySuccess(db: any, dbState: any, entry: any): (() => 
           "WHERE id = ?",
       )
       .bind(usedAt, now, entry.id);
+}
+
+/** 對齊 API Key 的 60s 節流邏輯：立即更新記憶體 last_used_at 並推進 stateSeq，每 60s 最多寫入 D1 一次 */
+export function stageCodexLastUsed(
+  db: any,
+  dbState: any,
+  accountId: string,
+  usedAt = nowMs(),
+): (() => any) | null {
+  if (!accountId) return null;
+  const prevUsed = dbState.codexLastUsed.get(accountId) ?? 0;
+  const effectiveUsed = Math.max(prevUsed, usedAt);
+  dbState.codexLastUsed.set(accountId, effectiveUsed);
+  bumpStateSeq(dbState);
+
+  const lastWritten = dbState.codexLastUsedWritten.get(accountId);
+  if (
+    lastWritten !== undefined &&
+    effectiveUsed - lastWritten < LAST_USED_WRITE_INTERVAL_MS
+  ) {
+    return null;
+  }
+
+  dbState.codexLastUsedWritten.set(accountId, effectiveUsed);
+  const now = nowMs();
+  return () =>
+    db
+      .prepare(
+        "UPDATE codex_accounts " +
+          "SET last_used_at = MAX(COALESCE(last_used_at, 0), ?), " +
+          "    updated_at = ? " +
+          "WHERE id = ?",
+      )
+      .bind(effectiveUsed, now, accountId);
 }

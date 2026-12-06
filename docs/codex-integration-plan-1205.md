@@ -84,8 +84,8 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - 本地代理上報的轉發紀錄直接複用現有的 `proxy_logs` 表：
   - `alias = "codex"`
   - `provider_type = "codex"`
-  - `api_key` 存放帳號 Email / 標籤（直接沿用 `src/proxy-logs.ts` 的 `serializeProxyLogSummary()` 與 `maskKey()`，列表頁自動脫敏、詳情頁顯示完整帳號，不改動現有表結構）
-  - 如此可直接沿用 `key-hub` 現有的「请求记录」分頁檢視、篩選與展開詳情（供應商篩選清單中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`）。
+  - `api_key` 存放帳號 Email / 標籤（Codex 日誌在列表頁與詳情頁皆直接顯示完整帳號、隱藏複製鈕，詳情頁欄位標籤顯示「账号」、請求格式顯示 `POST /v1/responses`、請求上游固定解析為 `https://chatgpt.com/backend-api/codex/responses`、來源 IP 僅取真實請求 IP，不改動現有表結構）
+  - 如此可直接沿用 `key-hub` 現有的「请求记录」分頁檢視、篩選與展開詳情（供應商篩選清單中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`，詳情頁「供应商 / 格式」亦僅顯示 `codex`，不帶冗餘 `(codex)`）。
 
 ### 3.3 後端模組隔離與 API 規劃
 
@@ -108,7 +108,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - `POST /api/codex/accounts/:id/refresh`：雲端集中刷新端點。先檢查 D1 中該帳號是否已被其他端換新（若仍有效直接回傳最新憑證）；若確實過期則以 `refreshing_until` 原子租約互斥，由 Worker 直連 `auth.openai.com/oauth/token` 換新並寫回 D1 後回傳。
 - `POST /api/codex/accounts/oauth`：供本地代理完成 `localhost:1455` OAuth 後，直接上傳新增或更新該帳號憑證（重登時一併重置 `enabled = 1, proxy_disabled = 0, fail_count = 0`）。
 - `POST /api/codex/status`：支援整批或單筆／部分欄位更新，供 GHA 巡檢完寫回 `usage_json`、`usage_error`、`last_run_json`（巡檢成功且有可用額度時自動將 `proxy_disabled = 0, fail_count = 0` 復原；巡檢失敗不禁用），以及供本地代理於低頻異常事件（遇單次 `429`、連續失敗達門檻或憑證失效）背景寫回 `proxy_disabled = true`、`fail_count`、`last_used_at` 與錯誤摘要。
-- `POST /api/codex/logs`：供本地代理背景上報原始請求與回應 payload，直接寫入 `proxy_logs` 表。
+- `POST /api/codex/logs`：供本地代理背景上報原始請求與回應 payload（並順帶傳入 `account_id` 與客戶端 `user_agent`），直接寫入 `proxy_logs` 表，並對齊 API Key 的 **60 秒節流**機制於同一筆 `db.batch()` 更新 `codex_accounts.last_used_at` 與推進共用 `state_seq`。
 
 ### 3.4 前端與 GitHub Actions
 
@@ -138,15 +138,15 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 #### 本地端只做 5 件事
 1. **極簡設定（`config.json`）**：記錄 `key-hub` 網址、密碼、本機監聽 port（預設 `8787`）、失敗禁用門檻，以及上次使用的帳號 ID（`active_account_id`）。
-2. **本地 Responses API 轉發（`/v1/responses` ＋ 靜態 `/v1/models`）**：
-   - 轉發至 `https://chatgpt.com/backend-api/codex/responses`，自動補齊 `Authorization`、`ChatGPT-Account-Id`、`Originator`、`User-Agent`、`Version`、`session-id` 與 `store: false`、`instructions` 預設值。
-   - 額外提供輕量靜態 `GET /v1/models` 回應，確保各類 AI 客戶端連線驗證不會報錯；僅監聽 `127.0.0.1:<port>` 並檢查 `Host` 標頭（免設本機驗證金鑰，客戶端金鑰隨意填即可）。
+2. **本地 Responses API 轉發（`/v1/responses` ＋ `/v1/models`）**：
+   - 轉發至 `https://chatgpt.com/backend-api/codex/responses`，自動補齊 `Authorization`、`ChatGPT-Account-Id`、`Originator`、`User-Agent`、`Version`、`session-id` 與 `store: false`、`instructions` 預設值（支援 `Content-Length` 與 `Transfer-Encoding: chunked`）。
+   - 提供 `GET /v1/models` 回應（優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`），確保各類 AI 客戶端連線驗證不會報錯；僅監聽 `127.0.0.1:<port>` 並檢查 `Host` 標頭（免設本機驗證金鑰，客戶端金鑰隨意填即可）。
    - `stream: true`：直接逐塊透傳 SSE 事件。
    - `stream: false`：向上游強制帶 `stream: true`，收完 SSE 後抽出 `response.completed` 裡的完整 `response` 物件以 JSON 回傳。
 3. **帳號選擇、故障轉移與低頻狀態回寫（單一 Sticky 模式）**：
    - 與通用 API Key 的輪詢不同（API Key 每次重試會依序打向不同把 Key），Codex 採**固定鎖定單一帳號用到沒額度才換下一個**（不分自動／手動兩種模式）；帳號切換與刷新流程皆以 `threading.Lock` 保護，避免多條併發請求同時觸發重複切換或誤計失敗次數。
    - 啟動時優先沿用 `config.json` 記錄的 `active_account_id`（若仍在雲端清單中且 `proxy_disabled = false`）；若無設定檔、未記錄或該帳號已不可用，則自動挑選剩餘額度最高的可用帳號。於視窗清單點選其他帳號即可即時切換並寫回 `active_account_id`。
-   - 平常正常轉發不寫 D1；僅在**低頻異常事件**時（遇 `429`／額度用盡**單次即觸發**；其他非 `429` 錯誤單次請求亦僅對同一帳號嘗試一次、累計跨請求連續失敗達 `fail_threshold` 或憑證失效時觸發——理由：與 API Key 輪詢重試每次換不同把 Key 不同，Sticky 模式下若單次請求對同帳號連續重試 3 次，一次無效就會瞬間湊滿失敗次數直接禁用，讓 `fail_threshold` 失去防短暫波動緩衝的意義），先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景異步呼叫 `POST /api/codex/status` 將 `proxy_disabled: true` 與 `fail_count` 同步回 D1（**不動来源管理的 `enabled`**），後續可等每日 GHA 巡檢成功自動復原，或於「代理转发 → `codex`」手動恢復。
+   - 異常禁用與 `last_used_at` 寫回：遇 `429`／額度用盡**單次即觸發**；其他非 `429` 錯誤單次請求亦僅對同一帳號嘗試一次、累計跨請求連續失敗達 `fail_threshold` 或憑證失效時觸發（理由：與 API Key 輪詢重試每次換不同把 Key 不同，Sticky 模式下若單次請求對同帳號連續重試 3 次，一次無效就會瞬間湊滿失敗次數直接禁用，讓 `fail_threshold` 失去防短暫波動緩衝的意義），先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景異步呼叫 `POST /api/codex/status` 將 `proxy_disabled: true` 與 `fail_count` 同步回 D1（**不動来源管理的 `enabled`**），後續可等每日 GHA 巡檢成功自動復原，或於「代理转发 → `codex`」手動恢復。正常轉發則於既有的 `POST /api/codex/logs` 順帶傳入 `account_id`，由雲端以 **60 秒節流**（與 API Key 共用同一套 `state_seq` 與寫入節流機制）在同一次 `db.batch()` 更新 `codex_accounts.last_used_at`，並讓「代理转发」每 5 秒輕量輪詢自動刷新。
 4. **Token 啟動同步、集中式刷新與本地即時額度**：
    - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token、`proxy_disabled` 與額度；**網頁端維持低頻只看每日巡檢快照，不做即時餘額同步**；本地視窗則可直接直連 `wham/usage` 呈現即時餘額（資料留在本機記憶體更新 UI，不高頻回寫 D1）。
    - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-hub` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本地直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
@@ -158,7 +158,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 - **跨帳號重試範圍**：`429` 與 `refresh_invalid` 觸發「禁用＋切換」後，當次請求會對新帳號重試（每支帳號單次請求最多嘗試一次，全部耗盡才回 `429`／`503`）；其他非 `429` 錯誤不跨帳號重試，僅累計 `fail_count`（單回應直接透傳上游狀態碼與內文），達門檻後影響的是「之後的請求」。
 - **`401` 處理**：先經雲端強制刷新（`force: true`）後對同一帳號重試一次；刷新回 `REFRESH_INVALID` 視同憑證失效走「禁用＋切換」；`key-hub` 連不上屬基礎設施問題，回 `502` 給客戶端且不計帳號失敗次數。
-- **`fail_count` 生命週期**：本機記憶體累計，成功一次即歸零；`D1` 寫回僅發生在禁用事件（`proxy_disabled / fail_count / last_used_at / usage_error`），成功不寫回（「平常正常轉發不寫 D1」）。
+- **`fail_count` 與 `last_used_at` 生命週期**：`fail_count` 於本機記憶體累計、成功一次即歸零，僅在禁用事件透過 `POST /api/codex/status` 寫回 D1；`last_used_at` 則隨每次 `POST /api/codex/logs` 帶上 `account_id` 由雲端即時更新記憶體並以 **60 秒節流**寫入 D1（與 API Key 一致），同時推進 `state_seq` 供「代理转发」每 5 秒輪詢同步。
 - **非串流失敗事件**：`response.failed / incomplete / cancelled` 照實回傳整顆 `response` 物件（HTTP 200，`status` 欄位表達失敗）；`error` 事件回 `502`。串流模式一律透傳原始 SSE。
 - **表格顯示**：「主要／次要」顯示剩餘額度 %（`100 - usedPercent`），優先採本機直連 `wham/usage` 的即時值，無資料時退回雲端快照，再無則顯示 `—`；無額度資料的帳號在自動挑選時視同 100% 剩餘。
 - **`/v1/models`**：優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單（依帳號快取 5 分鐘，保留 `list` 與 `hide` 可用模型），離線或未登入時僅回傳 `test_model` 供客戶端連線驗證。
@@ -180,7 +180,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 從舊 `gpt-checker` 匯出帳號 CPA JSON 匯入至 `key-hub`，驗證每日巡檢與 Discord 通知正常後即可停用舊站。
 2. **階段二：本地零依賴 Python 代理工具（已完成）**
    - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-hub` 的 `/api/codex/*` 端點。（專案位於 `api-test/codex-proxy/` 子資料夾，測試併入 `api-test/tests/`）
-   - 實作背景執行緒 `/v1/responses` 透傳（含靜態 `/v1/models`）、執行緒安全的 Sticky 額度切換與低頻狀態回寫、雲端集中 token refresh、`localhost:1455` 一鍵 OAuth、以及跨執行緒安全的同視窗帳號額度表格與操作鈕。
+   - 實作背景執行緒 `/v1/responses` 透傳（含 `/v1/models` 與 `chunked` 請求支援）、執行緒安全的 Sticky 額度切換與低頻狀態回寫、雲端集中 token refresh、`localhost:1455` 一鍵 OAuth（先綁埠再開瀏覽器）、以及跨執行緒安全的同視窗帳號額度表格與小併發即時額度刷新。
    - 編譯 4.5 KB 啟動器 `.exe`（可直接右鍵釘選到開始，免 PyInstaller、免虛擬環境），完成端對端實測（30 項單元與整合測試，全程對本機 mock key-hub 與 mock 上游，永不使用真實帳號）。
 
 ---
@@ -240,7 +240,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   - `POST /api/codex/accounts/:id/refresh` → Body：`{ force?: boolean }`。若 D1 裡 `expires_at - Date.now() >= 5 * 60 * 1000` 且非 `force`，直接回傳現有憑證；否則以 `UPDATE codex_accounts SET refreshing_until = ? WHERE id = ? AND refreshing_until < ?` 搶 20 秒租約（搶不到則短暫輪詢重讀後回傳最新值）。回傳 `{ ok: true, account: { id, access_token, refresh_token, id_token, expires_at, email, plan_type } }`。
   - `POST /api/codex/accounts/oauth` → Body：單筆 CPA 欄位物件（含 `access_token`、`refresh_token`、`id_token`、`account_id`、`email`、`plan_type`、`expires_at`），依 `account_id` upsert（並重置 `enabled = 1, proxy_disabled = 0, fail_count = 0`）。
   - `POST /api/codex/status` → Body：`{ updates: [{ id, usage?: object|null, usage_error?: string|null, last_run?: object|null, proxy_disabled?: boolean, fail_count?: number, last_used_at?: number, recover_if_ok?: boolean }] }`（只更新有傳入的欄位；GHA 巡檢成功帶 `recover_if_ok: true` 時自動將 `proxy_disabled = 0, fail_count = 0` 復原，巡檢失敗不禁用；本地代理異常時回寫 `proxy_disabled: true` 與 `fail_count`）。
-  - `POST /api/codex/logs` → Body：`{ ts, method, path, model?, stream?, status, ttfb_ms?, duration_ms?, account_label, error?, req_body?, res_body? }`，寫入 `proxy_logs`（`alias="codex"`, `provider_type="codex"`, `api_key=account_label`），並套用現有 `sanitizeLogBody()` 與 `PROXY_LOGS_CAP` 清理。
+  - `POST /api/codex/logs` → Body：`{ ts?, method, path, model?, stream?, status, ttfb_ms?, duration_ms?, account_id?, account_label, user_agent?, error?, req_body?, res_body? }`，寫入 `proxy_logs`（`alias="codex"`, `provider_type="codex"`, `api_key=account_label`、真實來源 IP 取自請求標頭），套用現有 `sanitizeLogBody()` 與 `PROXY_LOGS_CAP` 清理；帶 `account_id` 時於同一次 `db.batch()` 以 60 秒節流更新 `codex_accounts.last_used_at` 並推進 `state_seq`。
 - **本地 `config.json` 固定鍵名**：
   ```json
   {

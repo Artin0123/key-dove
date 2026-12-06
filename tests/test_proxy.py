@@ -86,12 +86,14 @@ class ProxyTestBase(unittest.TestCase):
         rows, model = self.client.sync()
         self.manager.reset_from_sync(rows)
 
-    def post(self, payload, host=None, path="/v1/responses", method="POST"):
+    def post(self, payload, host=None, path="/v1/responses", method="POST", extra_headers=None):
         conn = HTTPConnection("127.0.0.1", self.port, timeout=15)
         body = json.dumps(payload).encode() if payload is not None else b""
         headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
         if host:
             headers["Host"] = host
+        if extra_headers:
+            headers.update(extra_headers)
         conn.request(method, path, body=body, headers=headers)
         res = conn.getresponse()
         data = res.read()
@@ -178,7 +180,10 @@ class TestForwarding(ProxyTestBase):
     def test_nonstream_success_extracts_response(self):
         self.add_account("acc-a", "a@example.com", "tok-a", primary_used=10)
         self.sync()
-        status, data, ctype = self.post(self.request_body(stream=False))
+        status, data, ctype = self.post(
+            self.request_body(stream=False),
+            extra_headers={"User-Agent": "OpenAI/Python 1.0"},
+        )
         self.assertEqual(status, 200)
         self.assertIn("application/json", ctype)
         payload = json.loads(data)
@@ -201,11 +206,15 @@ class TestForwarding(ProxyTestBase):
         # 日誌上報（fire-and-forget）
         self.assertTrue(self.wait_until(lambda: len(self.hub.logs) >= 1))
         entry = self.hub.logs[0]
+        self.assertEqual(entry["account_id"], "acc-a")
         self.assertEqual(entry["account_label"], "a@example.com")
+        self.assertNotIn("client_ip", entry)
+        self.assertEqual(entry["user_agent"], "OpenAI/Python 1.0")
         self.assertEqual(entry["model"], "gpt-5-codex")
         self.assertIs(entry["stream"], False)           # 記客戶端原始要求
         self.assertEqual(entry["status"], 200)
         self.assertIn("completed", entry["res_body"])
+        self.assertGreater(self.manager.accounts["acc-a"].last_used_at, 0)
 
     def test_stream_passthrough(self):
         self.add_account("acc-a", "a@example.com", "tok-a")
@@ -218,6 +227,27 @@ class TestForwarding(ProxyTestBase):
         self.assertIn("[DONE]", text)
         self.wait_until(lambda: len(self.hub.logs) >= 1)
         self.assertIs(self.hub.logs[0]["stream"], True)
+
+    def test_chunked_request_body(self):
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.sync()
+        raw = json.dumps(self.request_body(stream=False)).encode("utf-8")
+        chunked = (
+            f"{len(raw[:12]):x}\r\n".encode() + raw[:12] + b"\r\n"
+            + f"{len(raw[12:]):x}\r\n".encode() + raw[12:] + b"\r\n"
+            + b"0\r\n\r\n"
+        )
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=15)
+        conn.putrequest("POST", "/v1/responses")
+        conn.putheader("Content-Type", "application/json")
+        conn.putheader("Transfer-Encoding", "chunked")
+        conn.endheaders()
+        conn.send(chunked)
+        res = conn.getresponse()
+        data = res.read()
+        conn.close()
+        self.assertEqual(res.status, 200)
+        self.assertEqual(json.loads(data)["status"], "completed")
 
     def test_429_failover_to_next_account(self):
         self.add_account("acc-a", "a@example.com", "tok-a", primary_used=10)
@@ -534,6 +564,32 @@ class TestOAuthHelpers(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
+
+    def test_run_flow_binds_callback_before_opening_browser(self):
+        events = []
+
+        class FakeServer:
+            def __init__(self, expected_state=""):
+                events.append("bind")
+                self.expected_state = expected_state
+                self.code = "ok-code"
+                self.error = None
+
+            def handle_request(self):
+                pass
+
+            def server_close(self):
+                events.append("close")
+
+        def fake_open(_url):
+            events.append("open")
+            return False  # 觸發失敗以驗證已綁定的 server 會被確實關閉
+
+        with mock.patch.object(oauth, "_CallbackServer", FakeServer), \
+             mock.patch.object(oauth.webbrowser, "open", fake_open):
+            with self.assertRaises(oauth.OAuthError):
+                oauth.run_flow(hub_client=None)
+        self.assertEqual(events, ["bind", "open", "close"])
 
 
 if __name__ == "__main__":

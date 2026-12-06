@@ -109,12 +109,12 @@ class AccountManager:
     def _best_id(self, exclude: set) -> str:
         """挑可用帳號中剩餘額度最高者；無額度資料視為 100%，分數相同按穩定順序。"""
         best_id, best_key = "", None
-        for acct_id in self.order:
+        for idx, acct_id in enumerate(self.order):
             acct = self.accounts.get(acct_id)
             if acct is None or acct.proxy_disabled or acct_id in exclude:
                 continue
             remaining = acct.remaining_pct()
-            key = (-100.0 if remaining is None else -remaining, self.order.index(acct_id))
+            key = (-100.0 if remaining is None else -remaining, idx)
             if best_key is None or key < best_key:
                 best_id, best_key = acct_id, key
         return best_id
@@ -135,7 +135,7 @@ class AccountManager:
         self.active_id = account_id
 
     def set_active_manual(self, account_id: str) -> bool:
-        """視窗清單手動切換：尊重使用者意圖，允許選到已禁用帳號。"""
+        """設定目前鎖定的帳號（GUI 呼叫前會先攔截已停用帳號）。"""
         with self.lock:
             if account_id in self.accounts:
                 self._set_active(account_id)
@@ -176,9 +176,9 @@ class AccountManager:
             else:
                 acct.fail_count += 1
                 disabled = acct.fail_count >= self.fail_threshold
+            acct.last_used_at = now_ms()
             if disabled:
                 acct.proxy_disabled = True
-                acct.last_used_at = now_ms()
                 if self.active_id == acct.id:
                     self._set_active(self._best_id(set()) or "")
         if disabled and self.on_disable:
@@ -191,6 +191,7 @@ class AccountManager:
     def report_success(self, acct: Account) -> None:
         with self.lock:
             acct.fail_count = 0
+            acct.last_used_at = now_ms()
 
     # ── GUI 讀取 ────────────────────────────────────────────────────────────
 

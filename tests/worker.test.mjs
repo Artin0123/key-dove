@@ -3959,9 +3959,157 @@ test("codex logs writes into proxy_logs with alias=codex and sanitized payloads"
   const detail = await asJson(
     await request(env, `/api/proxy/logs?id=${log.id}`, { headers: adminHeaders() }),
   );
-  // api_key 存放帐号 Email：列表自动脱敏、详情显示完整帐号
+  // api_key 存放帐号 Email：Codex 列表与详情均直接显示帐号，且自动解析上游地址
+  assert.equal(log.key_masked, "user@example.com");
   assert.equal(detail.data.log.api_key, "user@example.com");
+  assert.equal(
+    detail.data.log.upstream_url,
+    "https://chatgpt.com/backend-api/codex/responses",
+  );
   assert.ok(detail.data.log.req_body.includes("gpt-6-luna"));
+});
+
+test("codex logs updates last_used_at with 60s D1 throttle, records UA/IP, and advances state_seq", async () => {
+  const env = makeEnv();
+  const baseTs = 1765000000000;
+  worker.__test.setClock(() => baseTs);
+  try {
+    // Import one codex account
+    const imp = await asJson(
+      await request(env, "/api/codex/import", {
+        method: "POST",
+        headers: adminHeaders(),
+        body: JSON.stringify([
+          {
+            type: "codex",
+            email: "codex-live@example.com",
+            account_id: "acct-live-1",
+            access_token: "at-1",
+            refresh_token: "rt-1",
+            id_token: "it-1",
+            expires_at: baseTs + 3600_000,
+          },
+        ]),
+      }),
+    );
+    assert.equal(imp.data.ok, true);
+
+    const acc0 = await asJson(
+      await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+    );
+    const id = acc0.data.accounts[0].id;
+    assert.equal(acc0.data.accounts[0].last_used_at, 0);
+
+    const state0 = await asJson(
+      await request(env, "/api/proxy/state", { headers: adminHeaders() }),
+    );
+    const seq0 = state0.data.state_seq;
+
+    // First codex log: persists last_used_at to D1, stores UA & IP, and advances state_seq
+    const log1 = await asJson(
+      await request(env, "/api/codex/logs", {
+        method: "POST",
+        headers: { ...adminHeaders(), "cf-connecting-ip": "203.0.113.9" },
+        body: JSON.stringify({
+          ts: baseTs,
+          method: "POST",
+          path: "/v1/responses",
+          model: "gpt-6-luna",
+          stream: true,
+          status: 200,
+          account_id: id,
+          account_label: "codex-live@example.com",
+          user_agent: "OpenAI/Python 1.0",
+        }),
+      }),
+    );
+    assert.equal(log1.data.ok, true);
+
+    const state1 = await asJson(
+      await request(env, `/api/proxy/state?since_seq=${seq0}`, {
+        headers: adminHeaders(),
+      }),
+    );
+    assert.notEqual(state1.data.unchanged, true);
+    assert.ok(state1.data.state_seq > seq0);
+
+    const acc1 = await asJson(
+      await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+    );
+    assert.equal(acc1.data.accounts[0].last_used_at, baseTs);
+    const dbRow1 = await env.DB.prepare(
+      "SELECT last_used_at FROM codex_accounts WHERE id = ?",
+    )
+      .bind(id)
+      .first();
+    assert.equal(Number(dbRow1.last_used_at), baseTs);
+
+    // Check UA, IP, upstream_url on log detail
+    const list = await asJson(
+      await request(env, "/api/proxy/logs", { headers: adminHeaders() }),
+    );
+    const detail = await asJson(
+      await request(env, `/api/proxy/logs?id=${list.data.logs[0].id}`, {
+        headers: adminHeaders(),
+      }),
+    );
+    assert.equal(detail.data.log.user_agent, "OpenAI/Python 1.0");
+    assert.equal(detail.data.log.client_ip, "203.0.113.9");
+    assert.equal(
+      detail.data.log.upstream_url,
+      "https://chatgpt.com/backend-api/codex/responses",
+    );
+
+    // Second call 10s later: memory last_used_at updates immediately, D1 write is throttled
+    const ts2 = baseTs + 10_000;
+    worker.__test.setClock(() => ts2);
+    await request(env, "/api/codex/logs", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        ts: ts2,
+        method: "POST",
+        path: "/v1/responses",
+        status: 200,
+        account_id: id,
+        account_label: "codex-live@example.com",
+      }),
+    });
+    const acc2 = await asJson(
+      await request(env, "/api/codex/accounts", { headers: adminHeaders() }),
+    );
+    assert.equal(acc2.data.accounts[0].last_used_at, ts2);
+    const dbRow2 = await env.DB.prepare(
+      "SELECT last_used_at FROM codex_accounts WHERE id = ?",
+    )
+      .bind(id)
+      .first();
+    assert.equal(Number(dbRow2.last_used_at), baseTs, "D1 write throttled within 60s");
+
+    // Third call 61s later: persists to D1 again
+    const ts3 = baseTs + 61_000;
+    worker.__test.setClock(() => ts3);
+    await request(env, "/api/codex/logs", {
+      method: "POST",
+      headers: adminHeaders(),
+      body: JSON.stringify({
+        ts: ts3,
+        method: "POST",
+        path: "/v1/responses",
+        status: 200,
+        account_id: id,
+        account_label: "codex-live@example.com",
+      }),
+    });
+    const dbRow3 = await env.DB.prepare(
+      "SELECT last_used_at FROM codex_accounts WHERE id = ?",
+    )
+      .bind(id)
+      .first();
+    assert.equal(Number(dbRow3.last_used_at), ts3);
+  } finally {
+    worker.__test.resetClock();
+  }
 });
 
 test("codex status rejects non-object usage and missing ids", async () => {
