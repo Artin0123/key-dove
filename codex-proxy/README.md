@@ -1,0 +1,64 @@
+# codex-proxy 本地多帳號合併代理
+
+位於 `api-test/codex-proxy/`（本倉庫子資料夾；測試併入 `api-test/tests/`）。
+
+`key-hub`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本地代理，
+把多個 Codex 帳號合併成一支 **OpenAI Responses API** 供外部 AI 客戶端使用。完整設計見
+`api-test/docs/codex-integration-plan-1205.md` 第 4 節。
+
+- 純 Python 標準庫（Tkinter / ThreadingHTTPServer / urllib / http.client），免虛擬環境、免 pip
+- 雙擊 `codex-proxy.exe`（4.5 KB csc.exe 啟動器）約 0.12 秒無黑窗開啟，可直接右鍵釘選到開始
+- 僅監聽 `127.0.0.1`，客戶端 API Key 欄位隨意填
+
+## 首次設定
+
+用記事本開啟同資料夾的 `config.json`（首次執行會自動建立），填入前兩項：
+
+```json
+{
+  "hub_url": "https://your-key-hub.pages.dev",
+  "password": "你的 ADMIN_PASSWORD",
+  "port": 8787,
+  "fail_threshold": 3,
+  "active_account_id": ""
+}
+```
+
+| 鍵                  | 說明                                                       |
+| ------------------- | ---------------------------------------------------------- |
+| `hub_url`           | key-hub 網址（`https://` 開頭）                           |
+| `password`          | key-hub 的 `ADMIN_PASSWORD`                               |
+| `port`              | 本機監聽埠（預設 `8787`，須與面板「代理转发 → codex」顯示的本地端口一致） |
+| `fail_threshold`    | 非 429 錯誤連續失敗幾次後停用該帳號（429 一律單次即停用） |
+| `active_account_id` | 上次使用的帳號（由程式自動維護，無須手改）               |
+
+## 日常使用
+
+1. 首次使用先在本資料夾執行 `build_launcher.cmd` 產生 `codex-proxy.exe`（用 Windows 內建 .NET `csc.exe`，免安裝任何東西；`.exe` 為建置產物不入庫）。
+2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
+3. 視窗三塊：頂部狀態列（監聽位址＋目前帳號）、帳號表格（Email／主要／次要為**剩餘額度 %**／狀態）、底部按鈕列：
+   - **同步雲端**：重新拉取帳號與最新額度
+   - **OAuth 登入**：一鍵登入新帳號（自動換 token 並上傳 key-hub，全程免複製貼上）
+   - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
+   - **開啟 key-hub**：開啟面板網頁
+4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（`GET /v1/models` 供連線驗證）。
+   `stream: true` 逐塊透傳 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。
+
+帳號固定用同一支（Sticky）：`429` 額度用盡或憑證失效時自動停用並切換到剩餘額度最高的下一支；
+其他錯誤連續達 `fail_threshold` 才停用。停用狀態由每日 GHA 巡檢成功後自動恢復，
+或到 key-hub「代理转发 → codex」手動恢復。刪除／啟停／匯入匯出帳號一律在 key-hub 網頁操作。
+
+## 維護
+
+```bat
+:: 跑測試（於 api-test 根目錄；本機 mock key-hub 與 mock 上游，永不碰真實帳號）
+python -m unittest tests/test_proxy.py tests/test_gui.py
+
+:: 重新編譯 4.5 KB 啟動器（改了 launcher.cs 後，於本資料夾執行）
+build_launcher.cmd
+```
+
+模組分工：`constants.py`（上游常數）→ `config.py`（config.json）→ `hub.py`（面板 API 客戶端＋背景上報）
+→ `accounts.py`（執行緒安全 Sticky 帳號狀態機）→ `upstream.py`（chatgpt.com 直連／SSE 解析）
+→ `proxy.py`（/v1/responses 透傳＋故障轉移）→ `oauth.py`（PKCE 一鍵登入）→ `gui.py`＋`main.py`（Tkinter 視窗）。
+改完存檔立即生效，無須打包。

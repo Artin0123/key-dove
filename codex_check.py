@@ -30,15 +30,15 @@ RESPONSES_PATH = "/backend-api/codex/responses"
 CODEX_VERSION = "0.155.1"
 CODEX_USER_AGENT = "codex_cli_rs/0.155.1"
 CODEX_ORIGINATOR = "codex_cli_rs"
-DEFAULT_HI_MODEL = "gpt-6-luna"
+DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna"
 
 REFRESH_MARGIN_MS = 5 * 60 * 1000
 UNSTARTED_TOLERANCE_SECONDS = 10
 HUB_TIMEOUT_S = 30
 USAGE_TIMEOUT_S = 25
-HI_TIMEOUT_S = 90
+KEEPALIVE_TIMEOUT_S = 90
 MAX_STREAM_BYTES = 1024 * 1024
-HI_PROMPT = "only reply 1."
+KEEPALIVE_PROMPT = "only reply 1."
 
 
 class UpstreamError(Exception):
@@ -217,7 +217,7 @@ def window_not_started(w, usage):
     return left is not None and left >= w["windowSeconds"] - UNSTARTED_TOLERANCE_SECONDS
 
 
-def hi_eligible_window(usage):
+def keepalive_eligible_window(usage):
     for w in usage["windows"]:
         if window_not_started(w, usage):
             return w
@@ -259,17 +259,17 @@ def classify_event(ev):
     return None
 
 
-def send_hi(access_token, account_id, model):
-    """送 hi：请求送达对方并收到回应即算送出；回传 (status, upstream_error)。"""
+def send_keepalive(access_token, account_id, model):
+    """送极简保活讯息（"only reply 1."）：请求送达对方并收到回应即算送出；回传 (status, upstream_error)。"""
     body = json.dumps({
         "model": model,
         "instructions": "",
         "input": [{"type": "message", "role": "user",
-                   "content": [{"type": "input_text", "text": HI_PROMPT}]}],
+                   "content": [{"type": "input_text", "text": KEEPALIVE_PROMPT}]}],
         "stream": True,
         "store": False,
     })
-    conn = HTTPSConnection(RESPONSES_HOST, timeout=HI_TIMEOUT_S)
+    conn = HTTPSConnection(RESPONSES_HOST, timeout=KEEPALIVE_TIMEOUT_S)
     try:
         conn.request(
             "POST",
@@ -292,7 +292,7 @@ def send_hi(access_token, account_id, model):
             payload = res.read().decode("utf-8", "replace")
             if is_cloudflare_block(payload):
                 raise UpstreamError(
-                    "hi_failed",
+                    "keepalive_failed",
                     describe_failure(status, payload),
                     status,
                 )
@@ -341,7 +341,7 @@ def has_available_quota(usage):
     return all((w.get("usedPercent") or 0) < 100 for w in windows)
 
 
-def run_account(account, model=DEFAULT_HI_MODEL):
+def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
     now_ms = int(time.time() * 1000)
     label = account.get("email") or account.get("account_id") or account["id"]
     result = {
@@ -387,7 +387,7 @@ def run_account(account, model=DEFAULT_HI_MODEL):
         return {
             "last_run": {
                 "at": datetime.now(timezone.utc).isoformat(),
-                "mode": "hi",
+                "mode": "keepalive",
                 "status": status,
                 "reason": reason,
                 "upstream_error": result["upstream_error"],
@@ -401,7 +401,7 @@ def run_account(account, model=DEFAULT_HI_MODEL):
         usage = usage_with_retry()
         result["usage"] = usage
 
-        w = hi_eligible_window(usage)
+        w = keepalive_eligible_window(usage)
         if not w:
             result["status"] = "skipped"
             result["reason"] = (
@@ -409,12 +409,12 @@ def run_account(account, model=DEFAULT_HI_MODEL):
                 else "没有额度窗口，不用送"
             )
         else:
-            status, upstream_error = send_hi(
+            status, upstream_error = send_keepalive(
                 current["access_token"], current["account_id"], model
             )
             if status == 401:
                 refresh(force=True)
-                status, upstream_error = send_hi(
+                status, upstream_error = send_keepalive(
                     current["access_token"], current["account_id"], model
                 )
             result["status"] = "sent"
@@ -468,7 +468,7 @@ def main():
         return 0
 
     raw_model = sync.get("test_model")
-    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else DEFAULT_HI_MODEL
+    model = raw_model.strip() if isinstance(raw_model, str) and raw_model.strip() else DEFAULT_KEEPALIVE_MODEL
     print(f"codex accounts={len(accounts)} model={model}")
 
     results = []

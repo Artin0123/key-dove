@@ -15,7 +15,7 @@ export const RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses";
 export const CODEX_VERSION = "0.155.1";
 export const CODEX_USER_AGENT = "codex_cli_rs/0.155.1";
 export const CODEX_ORIGINATOR = "codex_cli_rs";
-export const DEFAULT_HI_MODEL = "gpt-6-luna";
+export const DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna";
 
 /** access token 到期前 5 分鐘內才需要刷新 */
 export const REFRESH_MARGIN_MS = 5 * 60 * 1000;

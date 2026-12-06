@@ -75,7 +75,8 @@ scripts/
   build-worker.mjs      以 esbuild 打包 src/index.ts 至 public/_worker.js
   build-frontend.mjs    以 esbuild 打包 frontend/main.tsx 至 public/dist/bundle.js
   check-syntax.mjs      語法檢查腳本
-tests/                  全離線回歸測試套件（Node.js + Python）
+tests/                  全離線回歸測試套件（Node.js + Python，含 codex-proxy 的 mock 測試）
+codex-proxy/           本地零依賴 Codex 多帳號合併代理（Tkinter 視窗 + /v1/responses 轉發，見其 README.md）
 async_test_keys.py      每日批量並發檢測腳本
 codex_check.py          Codex 帳號每日巡檢腳本（GHA 用，零第三方依賴）
 .github/workflows/      GitHub Actions 定時工作流（main.yml 統一執行 Codex 巡檢與 API Key 測試並發送通知）
@@ -87,7 +88,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 > - 前端介面：編輯 `frontend/*.tsx` 或 `public/` 樣式。
 > - 構建產物：執行 `npm run build`（呼叫 `scripts/build.mjs`，由 `esbuild` 於毫秒內生成 `public/_worker.js` 與 `public/dist/bundle.js`）。
 > - 型別檢驗：執行 `npm run check`（`tsc --noEmit` 搭配構建檢查）。
-> - 完整测试：執行 `npm test`（108 項單元與整合測試；另有 `python -m unittest tests/test_codex_check.py` 驗證 7 項 Codex 巡檢腳本測試）。
+> - 完整测试：執行 `npm test`（108 項單元與整合測試；另有 `python -m unittest tests/test_codex_check.py tests/test_proxy.py tests/test_gui.py` 驗證 37 項 Python 測試——Codex 巡檢腳本 7 項＋本地代理 30 項，全部离线 mock，不碰真实账号）。
 
 ## 快速开始
 
@@ -171,7 +172,7 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 1. **来源管理（Codex 账号）**：卡片布局管理账号启用状态（`enabled`）与到期时间；右上角提供「启用选中」「停用选中」「导入账号」（CPA 格式 `.json`，单笔物件或阵列皆可，以 `account_id` 去重 upsert），下方工具列提供可编辑的每日巡检「测试模型」（默认 `gpt-6-luna`）与「全部导出」。也可由本地代理 OAuth 登入后自动上传。另为防止冲突，一般 API Key 供应商禁止将转发别名设为保留名 `codex`。
 2. **每日巡检与测试结果**：合并进 `.github/workflows/main.yml` 每日 UTC 00:00（及手动 `workflow_dispatch`）统一执行 `codex_check.py` 与 `async_test_keys.py`（无需额外 secrets，沿用 `PAGES_URL` / `ADMIN_PASSWORD`；KV 模式或无启用账号时自动跳过）：查额度 → 窗口未开始倒数才用已设定的测试模型发送极简保活讯息（与 API Key 探测统一使用 `"only reply 1."`）→ 结果写回面板，最后由 `main.yml` 统一发送一则极简 Discord 通知（`✅ 测试完成` / `❌ 测试失败或被取消`）。token 刷新一律由云端集中执行（`POST /api/codex/accounts/:id/refresh`，20 秒原子租约互斥），避免并发刷新导致 refresh token 失效。
-3. **两层独立状态与代理转发整合**：来源管理的 `enabled` 决定是否纳入每日巡检与转发池；「代理转发」与「请求记录」跨模式共用供应商清单——只要有至少 1 个启用账号，供应商下拉就会出现 `codex` 并固定排在首位（「请求记录」中排在「全部」正下方并直接显示为 `codex`；「代理转发」选中后工具列第二行显示可编辑的「本地端口」，默认 `8787`，实时联动显示 `http://127.0.0.1:<port>/v1/responses`，并支持单卡禁用／恢复及一键恢复全部）。本地代理遇 `429`（单次即触发）或连续失败达门槛时仅标为转发禁用（`proxy_disabled = true`），不动来源启用状态；次日 GHA 巡检成功且仍有可用额度时会自动恢复禁用状态，巡检失败则不禁用（与 API Key 逻辑完全一致）。
+3. **两层独立状态与代理转发整合**：来源管理的 `enabled` 决定是否纳入每日巡检与转发池；「代理转发」与「请求记录」跨模式共用供应商清单——只要有至少 1 个启用账号，供应商下拉就会出现 `codex` 并固定排在首位（「请求记录」中排在「全部」正下方并直接显示为 `codex`；「代理转发」选中后工具列第二行显示可编辑的「本地端口」，默认 `8787`，实时联动显示 `http://127.0.0.1:<port>/v1/responses`，并支持单卡禁用／恢复及一键恢复全部）。该本地端点由本仓库 `codex-proxy/` 子目录的零依赖本地代理工具提供（双击 `codex-proxy.exe` 即可启动，设定与操作说明见 `codex-proxy/README.md`）。本地代理遇 `429`（单次即触发）或连续失败达门槛时仅标为转发禁用（`proxy_disabled = true`），不动来源启用状态；次日 GHA 巡检成功且仍有可用额度时会自动恢复禁用状态，巡检失败则不禁用（与 API Key 逻辑完全一致）。
 
 ### 2. 配置 GitHub Actions 与填写设定
 

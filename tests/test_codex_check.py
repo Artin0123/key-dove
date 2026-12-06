@@ -1,6 +1,6 @@
 """Codex 巡检脚本（codex_check.py）离线回归测试。
 
-只测纯函数：usage 解析、hi 资格判定、SSE 终止事件分类与 Discord 消息组装，
+只测纯函数：usage 解析、保活资格判定、SSE 终止事件分类与 Discord 消息组装，
 不触碰真实帐号或网络。运行：python -m unittest tests/test_codex_check.py
 """
 
@@ -63,7 +63,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         self.assertEqual(usage["windows"][1]["resetAfterSeconds"], None)
         self.assertTrue(usage["fetchedAt"] > 0)
 
-    def test_hi_eligible_window_only_when_not_started_counting(self):
+    def test_keepalive_eligible_window_only_when_not_started_counting(self):
         usage = {
             "fetchedAt": 1000,
             "windows": [
@@ -83,13 +83,13 @@ class CodexCheckRegressionTests(unittest.TestCase):
                 },
             ],
         }
-        eligible = cc.hi_eligible_window(usage)
+        eligible = cc.keepalive_eligible_window(usage)
         self.assertIsNotNone(eligible)
         self.assertEqual(eligible["name"], "secondary")
 
         # 全部已开始倒数 → 不送
         usage["windows"][1]["resetAfterSeconds"] = 100
-        self.assertIsNone(cc.hi_eligible_window(usage))
+        self.assertIsNone(cc.keepalive_eligible_window(usage))
 
     def test_classify_event_terminals(self):
         self.assertEqual(
@@ -158,7 +158,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         ):
             self.assertEqual(cc.main(), 1)
 
-    def test_run_account_hi_flow_refreshes_then_sends_hi_and_writes_last_run(self):
+    def test_run_account_keepalive_flow_refreshes_then_sends_keepalive_and_writes_last_run(self):
         account = {
             "id": "row-1",
             "account_id": "acct-1",
@@ -169,9 +169,9 @@ class CodexCheckRegressionTests(unittest.TestCase):
             "usage": None,
         }
         refresh_calls = []
-        hi_calls = []
+        keepalive_calls = []
         snapshots = [
-            # 第一次查额度：窗口未开始倒数 → 符合送 hi 资格
+            # 第一次查额度：窗口未开始倒数 → 符合送保活资格
             {
                 "fetchedAt": 100,
                 "planType": "plus",
@@ -184,7 +184,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
                     }
                 ],
             },
-            # 送 hi 后重查：窗口已开始倒数
+            # 送保活后重查：窗口已开始倒数
             {
                 "fetchedAt": 110,
                 "planType": "plus",
@@ -211,31 +211,31 @@ class CodexCheckRegressionTests(unittest.TestCase):
         with \
             mock.patch.object(cc, "refresh_via_hub", side_effect=fake_refresh), \
             mock.patch.object(
-                cc, "fetch_usage", side_effect=lambda at, aid: snapshots[len(hi_calls)]
+                cc, "fetch_usage", side_effect=lambda at, aid: snapshots[len(keepalive_calls)]
             ), \
             mock.patch.object(
                 cc,
-                "send_hi",
+                "send_keepalive",
                 side_effect=lambda at, aid, model: (
-                    hi_calls.append((at, aid, model)),
+                    keepalive_calls.append((at, aid, model)),
                     (200, None),
                 )[1],
             ), \
             mock.patch("time.sleep"):
             result = cc.run_account(account, "gpt-6-luna")
 
-        self.assertEqual(cc.HI_PROMPT, "only reply 1.")
+        self.assertEqual(cc.KEEPALIVE_PROMPT, "only reply 1.")
         self.assertEqual(result["status"], "sent")
         self.assertEqual(result["reason"], "窗口 primary")
         self.assertIsNone(result["upstream_error"])
         # token 过期 → 云端集中刷新一次，且保活使用新 access_token
         self.assertEqual(refresh_calls, [False])
-        self.assertEqual(hi_calls, [("at-new", "acct-1", "gpt-6-luna")])
+        self.assertEqual(keepalive_calls, [("at-new", "acct-1", "gpt-6-luna")])
         # 写回契约：usage + last_run + recover_if_ok=True
         self.assertEqual(result["status_update"]["usage"]["windows"][0]["usedPercent"], 0)
         self.assertEqual(result["status_update"]["usage_error"], None)
         self.assertIs(result["status_update"]["recover_if_ok"], True)
-        self.assertEqual(result["status_update"]["last_run"]["mode"], "hi")
+        self.assertEqual(result["status_update"]["last_run"]["mode"], "keepalive")
         self.assertEqual(result["status_update"]["last_run"]["status"], "sent")
 
     def test_run_account_skips_started_window_401_forces_refresh_and_checks_quota_recovery(self):
@@ -284,12 +284,12 @@ class CodexCheckRegressionTests(unittest.TestCase):
                 )[1],
             ), \
             mock.patch.object(cc, "fetch_usage", side_effect=fake_fetch), \
-            mock.patch.object(cc, "send_hi") as hi_mock, \
+            mock.patch.object(cc, "send_keepalive") as keepalive_mock, \
             mock.patch("time.sleep"):
             result = cc.run_account(account, "gpt-6-luna")
 
         self.assertEqual(result["status"], "skipped")
-        hi_mock.assert_not_called()
+        keepalive_mock.assert_not_called()
         # 额度已满 100%：不自动恢复转发态
         self.assertIs(result["status_update"]["recover_if_ok"], False)
         self.assertEqual(result["status_update"]["last_run"]["status"], "skipped")

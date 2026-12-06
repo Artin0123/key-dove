@@ -1,10 +1,10 @@
 import { providerFingerprint } from "./utils";
-import { DEFAULT_HI_MODEL } from "./codex";
+import { DEFAULT_KEEPALIVE_MODEL } from "./codex";
 
 export const SETTINGS_KEY = "app_settings";
 export const PROXY_TEST_MODELS_KEY = "proxy_test_models";
 
-export const DEFAULT_CODEX_TEST_MODEL = DEFAULT_HI_MODEL;
+export const DEFAULT_CODEX_TEST_MODEL = DEFAULT_KEEPALIVE_MODEL;
 
 export const DEFAULT_SETTINGS = {
   providers: [],

@@ -3,6 +3,7 @@
 node_modules/
 .wrangler/
 __pycache__
+*.pyc
 .venv
 venv
 valid_keys
@@ -11,3 +12,11 @@ backups
 public/_worker.js
 public/_worker.js.map
 public/dist/
+
+# codex-proxy 本地工具：含 hub 密碼的設定、可重現的建置產物與 e2e 驗證暫存
+codex-proxy/config.json
+codex-proxy/codex-proxy.exe
+codex-proxy/e2e-ports.json
+codex-proxy/e2e-hub.out
+codex-proxy/e2e-hub.err
+codex-proxy/e2e-screenshot.png

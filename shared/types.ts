@@ -118,7 +118,7 @@ export interface CodexUsageSnapshot {
 
 export interface CodexRunRecord {
   at: string;
-  mode: "hi";
+  mode: "keepalive";
   status: "sent" | "skipped" | "failed";
   reason: string | null;
   upstream_error?: string | null;

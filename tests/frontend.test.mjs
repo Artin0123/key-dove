@@ -1296,7 +1296,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
       usage_error: null,
       last_run: {
         at: new Date().toISOString(),
-        mode: "hi",
+        mode: "keepalive",
         status: "sent",
         reason: "",
         upstream_error: null,
@@ -1314,9 +1314,9 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
       usage_error: null,
       last_run: {
         at: new Date().toISOString(),
-        mode: "hi",
+        mode: "keepalive",
         status: "sent",
-        reason: "hi error",
+        reason: "keepalive error",
         upstream_error: "429 Too Many Requests",
       },
       updated_at: Date.now(),

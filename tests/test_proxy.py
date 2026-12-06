@@ -1,0 +1,527 @@
+"""整合測試：mock key-hub + mock 上游，端對端驗證代理轉發、Sticky 故障轉移、
+狀態回寫與日誌上報（永不使用真實帳號或金鑰）。"""
+
+import json
+import os
+import sys
+import threading
+import time
+import unittest
+from http.client import HTTPConnection
+from unittest import mock
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # api-test/
+sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本地代理模組
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))       # tests/ → mock_hub
+
+import proxy
+import upstream
+import config
+import hub as hub_mod
+import oauth
+from accounts import AccountManager
+from mock_hub import MockHub
+from mock_upstream import MockUpstream
+
+FUTURE_MS = int(time.time() * 1000) + 3600_000
+
+
+def usage_payload(primary_used, secondary_used=10):
+    return {
+        "fetchedAt": 1765000000, "planType": "plus",
+        "windows": [
+            {"name": "primary", "usedPercent": primary_used, "windowSeconds": 18000,
+             "resetAt": 1765018000, "resetAfterSeconds": 18000},
+            {"name": "secondary", "usedPercent": secondary_used, "windowSeconds": 604800,
+             "resetAt": 1765600000, "resetAfterSeconds": 604800},
+        ],
+    }
+
+
+class ProxyTestBase(unittest.TestCase):
+    def setUp(self):
+        self.hub = MockHub()
+        self.up = MockUpstream()
+        self._orig = (upstream._conn_factory, upstream.RESPONSES_HOST, upstream.USAGE_URL)
+        upstream._conn_factory = HTTPConnection
+        upstream.RESPONSES_HOST = f"127.0.0.1:{self.up.port}"
+        upstream.USAGE_URL = f"http://127.0.0.1:{self.up.port}/backend-api/wham/usage"
+
+        self.client = hub_mod.HubClient(self.hub.url, "test-pass")
+        self.reporter = hub_mod.Reporter(self.client)
+        self.manager = AccountManager(3, hub_client=self.client)
+
+        def on_disable(account_id, fail_count, reason):
+            from accounts import now_ms
+            self.reporter.submit_status({
+                "id": account_id,
+                "proxy_disabled": True,
+                "fail_count": fail_count,
+                "last_used_at": now_ms(),
+                "usage_error": (reason or "proxy failure")[:500],
+            })
+
+        self.manager.on_disable = on_disable
+        self.ctx = proxy.ProxyContext(self.manager, self.reporter, 0)
+        self.server = proxy.make_server(self.ctx)
+        self.port = self.server.server_address[1]
+        threading.Thread(
+            target=self.server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
+
+    def tearDown(self):
+        (upstream._conn_factory, upstream.RESPONSES_HOST, upstream.USAGE_URL) = self._orig
+        self.server.shutdown()
+        self.server.server_close()
+        self.hub.stop()
+        self.up.stop()
+
+    # ── 工具 ────────────────────────────────────────────────────────────────
+
+    def add_account(self, id, email, token, primary_used=10, expires_at=FUTURE_MS):
+        self.hub.add_account(id, email, f"accid-{id}", token,
+                             expires_at=expires_at, usage=usage_payload(primary_used))
+        self.up.allow(token, email=email, account_id=f"accid-{id}")
+
+    def sync(self):
+        rows, model = self.client.sync()
+        self.manager.reset_from_sync(rows)
+
+    def post(self, payload, host=None, path="/v1/responses", method="POST"):
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=15)
+        body = json.dumps(payload).encode() if payload is not None else b""
+        headers = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        if host:
+            headers["Host"] = host
+        conn.request(method, path, body=body, headers=headers)
+        res = conn.getresponse()
+        data = res.read()
+        ctype = res.headers.get("Content-Type") or ""
+        conn.close()
+        return res.status, data, ctype
+
+    def header(self, req, name):
+        """http.client 會將標頭名正規化（如 ChatGPT-Account-Id → Chatgpt-Account-Id）。"""
+        for key, value in req["headers"].items():
+            if key.lower() == name.lower():
+                return value
+        return None
+
+    def fail_count(self, account_id) -> int:
+        with self.manager.lock:
+            return self.manager.accounts[account_id].fail_count
+
+    def wait_until(self, cond, timeout=5):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            if cond():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def request_body(self, model="gpt-5-codex", stream=False):
+        return {
+            "model": model,
+            "instructions": "You are helpful.",
+            "input": [{"type": "message", "role": "user",
+                       "content": [{"type": "input_text", "text": "hi"}]}],
+            "stream": stream,
+        }
+
+
+class TestProxyEndpoints(ProxyTestBase):
+    def test_models_static_list(self):
+        status, data, _ = self.post(None, path="/v1/models", method="GET")
+        self.assertEqual(status, 200)
+        payload = json.loads(data)
+        self.assertEqual(payload["object"], "list")
+        ids = [m["id"] for m in payload["data"]]
+        self.assertIn("gpt-6-luna", ids)
+
+    def test_host_header_check(self):
+        status, _, _ = self.post(self.request_body(), host="evil.example.com")
+        self.assertEqual(status, 403)
+
+    def test_unknown_path_404(self):
+        status, _, _ = self.post(self.request_body(), path="/v1/chat/completions")
+        self.assertEqual(status, 404)
+
+    def test_no_accounts_503(self):
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 503)
+        self.assertIn("没有可用的", json.loads(data)["error"]["message"])
+
+    def test_invalid_json_body_400(self):
+        conn = HTTPConnection("127.0.0.1", self.port, timeout=10)
+        body = b"not-json"
+        conn.request("POST", "/v1/responses", body=body,
+                     headers={"Content-Type": "application/json",
+                              "Content-Length": str(len(body))})
+        res = conn.getresponse()
+        self.assertEqual(res.status, 400)
+        res.read()
+        conn.close()
+
+
+class TestForwarding(ProxyTestBase):
+    def test_nonstream_success_extracts_response(self):
+        self.add_account("acc-a", "a@example.com", "tok-a", primary_used=10)
+        self.sync()
+        status, data, ctype = self.post(self.request_body(stream=False))
+        self.assertEqual(status, 200)
+        self.assertIn("application/json", ctype)
+        payload = json.loads(data)
+        self.assertEqual(payload["status"], "completed")
+        self.assertEqual(payload["model"], "gpt-5-codex")
+
+        # 上游必帶標頭與 body 預設值
+        self.wait_until(lambda: len(self.up.requests) >= 1)
+        req = self.up.requests[0]
+        self.assertEqual(self.header(req, "Originator"), "codex_cli_rs")
+        self.assertEqual(self.header(req, "Version"), "0.155.1")
+        self.assertEqual(self.header(req, "User-Agent"), "codex_cli_rs/0.155.1")
+        self.assertTrue(self.header(req, "session-id"))
+        self.assertEqual(self.header(req, "Authorization"), "Bearer tok-a")
+        self.assertEqual(self.header(req, "ChatGPT-Account-Id"), "accid-acc-a")
+        self.assertIs(req["body"]["stream"], True)      # 上游一律收 SSE
+        self.assertIs(req["body"]["store"], False)
+        self.assertEqual(req["body"]["model"], "gpt-5-codex")
+
+        # 日誌上報（fire-and-forget）
+        self.assertTrue(self.wait_until(lambda: len(self.hub.logs) >= 1))
+        entry = self.hub.logs[0]
+        self.assertEqual(entry["account_label"], "a@example.com")
+        self.assertEqual(entry["model"], "gpt-5-codex")
+        self.assertIs(entry["stream"], False)           # 記客戶端原始要求
+        self.assertEqual(entry["status"], 200)
+        self.assertIn("completed", entry["res_body"])
+
+    def test_stream_passthrough(self):
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.sync()
+        status, data, ctype = self.post(self.request_body(stream=True))
+        self.assertEqual(status, 200)
+        self.assertIn("text/event-stream", ctype)
+        text = data.decode()
+        self.assertIn("data: {\"type\": \"response.completed\"", text)
+        self.assertIn("[DONE]", text)
+        self.wait_until(lambda: len(self.hub.logs) >= 1)
+        self.assertIs(self.hub.logs[0]["stream"], True)
+
+    def test_429_failover_to_next_account(self):
+        self.add_account("acc-a", "a@example.com", "tok-a", primary_used=10)
+        self.add_account("acc-b", "b@example.com", "tok-b", primary_used=30)
+        self.sync()
+        self.assertEqual(self.manager.active_id, "acc-a")
+        self.up.flags["tok-a"] = {"status": 429}
+
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 200)
+        self.assertTrue(self.wait_until(lambda: len(self.up.requests) >= 1))
+        self.assertEqual(self.header(self.up.requests[0], "Authorization"), "Bearer tok-b")
+
+        # 禁用事件背景寫回 D1（429 單次即觸發）
+        self.assertTrue(self.wait_until(lambda: any(
+            u.get("id") == "acc-a" and u.get("proxy_disabled") is True
+            for u in self.hub.status_updates)))
+        update = next(u for u in self.hub.status_updates if u.get("id") == "acc-a")
+        self.assertGreaterEqual(update["fail_count"], 1)
+        self.assertGreater(update["last_used_at"], 0)
+        self.assertTrue(update["usage_error"])
+
+        with self.manager.lock:
+            self.assertTrue(self.manager.accounts["acc-a"].proxy_disabled)
+            self.assertEqual(self.manager.active_id, "acc-b")
+
+    def test_429_all_accounts_returns_429(self):
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.add_account("acc-b", "b@example.com", "tok-b")
+        self.sync()
+        self.up.flags["tok-a"] = {"status": 429}
+        self.up.flags["tok-b"] = {"status": 429}
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 429)
+        self.assertTrue(self.wait_until(lambda: len(self.hub.logs) >= 1))
+        self.assertEqual(self.hub.logs[0]["status"], 429)
+
+    def test_stale_token_preflight_refresh(self):
+        self.add_account("acc-a", "a@example.com", "tok-a",
+                         expires_at=int(time.time() * 1000) - 1000)  # 已過期
+        self.up.tokens.pop("tok-a")  # 舊 token 上游一律 401
+        self.up.allow("tok-acc-a-1", email="a@example.com", account_id="accid-acc-a")
+        self.sync()
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 200)
+        self.assertEqual(self.hub.refresh_counts.get("acc-a"), 1)
+        self.assertEqual(self.up.requests[0]["headers"].get("Authorization"),
+                         "Bearer tok-acc-a-1")
+
+    def test_401_midflight_force_refresh(self):
+        self.add_account("acc-a", "a@example.com", "tok-a")  # token 未過期但上游已撤銷
+        self.up.tokens.pop("tok-a")
+        self.up.allow("tok-acc-a-1", email="a@example.com", account_id="accid-acc-a")
+        self.sync()
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 200)
+        self.assertEqual(self.hub.refresh_counts.get("acc-a"), 1)  # 起手不需換，401 後強刷一次
+
+    def test_refresh_invalid_disables_and_switches(self):
+        self.add_account("acc-a", "a@example.com", "tok-a",
+                         expires_at=int(time.time() * 1000) - 1000)
+        self.add_account("acc-b", "b@example.com", "tok-b")
+        self.hub.refresh_overrides["acc-a"] = {
+            "status": 401,
+            "body": {"error": "refresh_invalid: refresh_token_reused",
+                     "code": "REFRESH_INVALID"},
+        }
+        self.sync()
+        status, data, _ = self.post(self.request_body())
+        self.assertEqual(status, 200)
+        self.assertEqual(self.header(self.up.requests[0], "Authorization"), "Bearer tok-b")
+        self.assertTrue(self.wait_until(lambda: any(
+            u.get("id") == "acc-a" and u.get("proxy_disabled") is True
+            for u in self.hub.status_updates)))
+
+    def test_consecutive_failures_reach_threshold(self):
+        self.manager.fail_threshold = 3
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.add_account("acc-b", "b@example.com", "tok-b")
+        self.sync()
+        self.up.flags["tok-a"] = {"status": 500}
+
+        # 前 2 次：500 透傳、不禁用、不換號（帳號回報在回應之後，須等狀態就位）
+        for expected in (1, 2):
+            status, _, _ = self.post(self.request_body())
+            self.assertEqual(status, 500)
+            self.assertTrue(self.wait_until(lambda: self.fail_count("acc-a") == expected))
+        self.assertEqual(self.hub.refresh_counts.get("acc-a", 0), 0)
+        self.assertFalse(any(u.get("id") == "acc-a" for u in self.hub.status_updates))
+
+        # 第 3 次達門檻 → 禁用寫回，且本回應仍為 500
+        status, _, _ = self.post(self.request_body())
+        self.assertEqual(status, 500)
+        self.assertTrue(self.wait_until(lambda: any(
+            u.get("id") == "acc-a" and u.get("proxy_disabled") is True
+            for u in self.hub.status_updates)))
+        with self.manager.lock:
+            self.assertEqual(self.manager.active_id, "acc-b")
+
+    def test_success_resets_fail_count(self):
+        self.manager.fail_threshold = 3
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.add_account("acc-b", "b@example.com", "tok-b")
+        self.sync()
+        self.up.flags["tok-a"] = {"status": 500}
+        self.post(self.request_body())
+        self.post(self.request_body())
+        self.assertTrue(self.wait_until(lambda: self.fail_count("acc-a") == 2))
+        self.up.flags.pop("tok-a")  # 恢復
+        self.post(self.request_body())
+        self.assertTrue(self.wait_until(lambda: self.fail_count("acc-a") == 0))
+        self.assertFalse(any(u.get("id") == "acc-a" for u in self.hub.status_updates))
+
+
+class TestAccountManager(unittest.TestCase):
+    @staticmethod
+    def make_rows():
+        return [
+            {"id": "acc-a", "email": "a@example.com", "account_id": "accid-a",
+             "access_token": "tok-a", "expires_at": FUTURE_MS,
+             "usage": usage_payload(12)},
+            {"id": "acc-b", "email": "b@example.com", "account_id": "accid-b",
+             "access_token": "tok-b", "expires_at": FUTURE_MS,
+             "usage": usage_payload(5)},
+        ]
+
+    def test_hint_used_when_valid(self):
+        m = AccountManager(3)
+        m.reset_from_sync(self.make_rows(), active_hint="acc-a")
+        self.assertEqual(m.active_id, "acc-a")
+
+    def test_fallback_picks_highest_remaining(self):
+        m = AccountManager(3)
+        m.reset_from_sync(self.make_rows(), active_hint="acc-z")
+        self.assertEqual(m.active_id, "acc-b")  # B 用 5% → 剩餘 95% 最高
+
+    def test_none_usage_treated_as_100_percent(self):
+        rows = self.make_rows()
+        rows.append({"id": "acc-c", "email": "c@example.com", "account_id": "accid-c",
+                     "access_token": "tok-c", "expires_at": FUTURE_MS, "usage": None})
+        m = AccountManager(3)
+        m.reset_from_sync(rows)
+        self.assertEqual(m.active_id, "acc-c")  # 無額度資料視為 100% 剩餘
+
+    def test_disabled_hint_falls_back(self):
+        rows = self.make_rows()
+        rows[0]["proxy_disabled"] = True
+        m = AccountManager(3)
+        m.reset_from_sync(rows, active_hint="acc-a")
+        self.assertEqual(m.active_id, "acc-b")
+
+    def test_begin_request_excludes_tried(self):
+        m = AccountManager(3)
+        m.reset_from_sync(self.make_rows(), active_hint="acc-a")
+        acct = m.begin_request({"acc-a"})
+        self.assertEqual(acct.id, "acc-b")
+        self.assertEqual(m.active_id, "acc-b")
+        self.assertIsNone(m.begin_request({"acc-a", "acc-b"}))
+
+    def test_immediate_disable_switches_active(self):
+        m = AccountManager(3)
+        m.reset_from_sync(self.make_rows(), active_hint="acc-a")
+        events = []
+        m.on_disable = lambda id, fc, reason: events.append((id, fc, reason))
+        with m.lock:
+            acct = m.accounts["acc-a"]
+        disabled = m.report_failure(acct, "429 quota", immediate=True)
+        self.assertTrue(disabled)
+        self.assertEqual(events[0][0], "acc-a")
+        self.assertEqual(m.active_id, "acc-b")
+
+    def test_snapshot_statuses(self):
+        rows = self.make_rows()
+        rows[1]["proxy_disabled"] = True
+        m = AccountManager(3)
+        m.reset_from_sync(rows, active_hint="acc-a")
+        snap = {r["id"]: r for r in m.snapshot()}
+        self.assertEqual(snap["acc-a"]["status"], "使用中")
+        self.assertEqual(snap["acc-b"]["status"], "已停用")
+        self.assertEqual(snap["acc-a"]["primary"], "88%")  # 顯示剩餘 %
+        self.assertEqual(snap["acc-a"]["secondary"], "90%")
+
+
+class TestHubClient(unittest.TestCase):
+    def test_missing_config_raises(self):
+        client = hub_mod.HubClient("", "")
+        with self.assertRaises(hub_mod.HubError) as ctx:
+            client.sync()
+        self.assertEqual(ctx.exception.kind, "network")
+
+    def test_unauthorized_maps_to_network_error(self):
+        hub = MockHub(password="right-pass")
+        try:
+            client = hub_mod.HubClient(hub.url, "wrong-pass")
+            with self.assertRaises(hub_mod.HubError) as ctx:
+                client.sync()
+            self.assertEqual(ctx.exception.kind, "network")
+            self.assertEqual(ctx.exception.status, 401)
+        finally:
+            hub.stop()
+
+
+class TestConfig(unittest.TestCase):
+    def test_roundtrip_and_defaults(self):
+        with mock.patch("config.config_path",
+                        return_value=os.path.join(self.__class__.__name__ + "-tmp-config.json")):
+            try:
+                cfg = config.load()
+                self.assertEqual(cfg["port"], 8787)
+                self.assertEqual(cfg["fail_threshold"], 3)
+                cfg.update({"hub_url": "https://hub.example.com/",
+                            "password": "pw", "port": 9000,
+                            "fail_threshold": 5, "active_account_id": "acc-a"})
+                config.save(cfg)
+                loaded = config.load()
+                self.assertEqual(loaded["hub_url"], "https://hub.example.com")  # 去尾斜線
+                self.assertEqual(loaded["port"], 9000)
+                self.assertEqual(loaded["fail_threshold"], 5)
+                self.assertEqual(loaded["active_account_id"], "acc-a")
+                config.set_active_account("acc-b")
+                self.assertEqual(config.load()["active_account_id"], "acc-b")
+                self.assertEqual(config.load()["port"], 9000)  # 其他欄位不受影響
+            finally:
+                if os.path.exists(config.config_path()):
+                    os.remove(config.config_path())
+
+    def test_ensure_exists_creates_default_file(self):
+        tmp = os.path.join(self.__class__.__name__ + "-ensure-config.json")
+        with mock.patch("config.config_path", return_value=tmp):
+            try:
+                self.assertFalse(os.path.exists(tmp))
+                created = config.ensure_exists()
+                self.assertEqual(created, tmp)
+                self.assertTrue(os.path.exists(tmp))
+                with open(tmp, "r", encoding="utf-8") as fh:
+                    raw = json.load(fh)
+                self.assertEqual(set(raw.keys()), set(config.CONFIG_KEYS))
+            finally:
+                if os.path.exists(tmp):
+                    os.remove(tmp)
+
+
+class TestOAuthHelpers(unittest.TestCase):
+    def test_pkce(self):
+        verifier, challenge = oauth.make_pkce()
+        self.assertEqual(len(verifier), 43)
+        import base64, hashlib
+        expected = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+        self.assertEqual(challenge, expected)
+
+    def test_authorize_url_params(self):
+        url = oauth.build_authorize_url("challenge")
+        self.assertIn("code_challenge=challenge", url)
+        self.assertIn("code_challenge_method=S256", url)
+        self.assertIn("response_type=code", url)
+        self.assertIn("prompt=login", url)
+        self.assertIn("id_token_add_organizations=true", url)
+        self.assertIn("codex_cli_simplified_flow=true", url)
+        self.assertIn("scope=openid+email+profile+offline_access", url)
+        self.assertIn("redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback", url)
+
+    def test_build_cpa_fields_from_claims(self):
+        import base64
+        payload = {
+            "email": "user@example.com",
+            "exp": 1765000000,
+            "https://api.openai.com/auth": {
+                "chatgpt_account_id": "acct-123",
+                "chatgpt_plan_type": "plus",
+            },
+        }
+        segment = base64.urlsafe_b64encode(
+            json.dumps(payload).encode()).decode().rstrip("=")
+        tokens = {
+            "access_token": "at", "refresh_token": "rt",
+            "id_token": f"header.{segment}.sig", "expires_in": 3600,
+        }
+        fields = oauth.build_cpa_fields(tokens)
+        self.assertEqual(fields["account_id"], "acct-123")
+        self.assertEqual(fields["email"], "user@example.com")
+        self.assertEqual(fields["plan_type"], "plus")
+        self.assertEqual(fields["type"], "codex")
+        self.assertGreater(fields["expires_at"], int(time.time() * 1000))
+
+    def test_build_cpa_fields_requires_account_id(self):
+        with self.assertRaises(oauth.OAuthError):
+            oauth.build_cpa_fields({"access_token": "at", "refresh_token": "rt"})
+
+    def test_exchange_code_error(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, fmt, *args):
+                pass
+
+            def do_POST(self):
+                body = json.dumps({"error": "invalid_grant"}).encode()
+                self.send_response(400)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        server = HTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            with mock.patch.object(oauth, "TOKEN_URL",
+                                   f"http://127.0.0.1:{server.server_address[1]}/oauth/token"):
+                with self.assertRaises(oauth.OAuthError) as ctx:
+                    oauth.exchange_code("code", "verifier")
+                self.assertIn("400", str(ctx.exception))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
+if __name__ == "__main__":
+    unittest.main()

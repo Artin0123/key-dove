@@ -130,7 +130,7 @@ function formatResetInfo(
 function parseResultError(raw: string): { code: string; message: string } {
   let text = raw
     .replace(
-      /^(?:hi failed|usage fetch failed|token refresh failed|refresh_invalid)\s*[:：]\s*/i,
+      /^(?:keepalive failed|usage fetch failed|token refresh failed|refresh_invalid)\s*[:：]\s*/i,
       "",
     )
     .trim();

@@ -1,14 +1,14 @@
 # Codex 帳號整合與本地多帳號代理規劃書
 
 > 日期：2026-12-06  
-> 狀態：階段一（雲端 `key-hub`＋合併 GHA 巡檢）已完成；階段二（本地代理）待實作  
+> 狀態：階段一（雲端 `key-hub`＋合併 GHA 巡檢）與階段二（本地代理）皆已完成；後續調整直接改以實際 API 實作為準
 > 參考來源：[`Artin0123/gpt-checker`](https://github.com/Artin0123/gpt-checker) 既有實作與 `docs/pitfalls.md` 實測紀錄
 
 ---
 
 ## 1. 背景與核心目標
 
-目前 `gpt-checker` 獨立負責 ChatGPT / Codex 帳號管理、每日 GitHub Actions 巡檢額度與送 `hi` 保活，而 `key-hub` 負責通用 API Key 測試、輪詢代理與請求日誌。本次規劃希望達成兩件事：
+目前 `gpt-checker` 獨立負責 ChatGPT / Codex 帳號管理、每日 GitHub Actions 巡檢額度與送 `"only reply 1."` 極簡保活訊息（舊稱「送 hi」，命名已全面更名 keepalive），而 `key-hub` 負責通用 API Key 測試、輪詢代理與請求日誌。本次規劃希望達成兩件事：
 
 1. **雲端整併進 `key-hub`**：將 `gpt-checker` 的帳號管理與每日巡檢整合進 `key-hub`（透過標題列切換 `API Key` / `Codex 账号` 共用「来源管理」「测试结果」「代理转发」與「应用设定」），改存進現有的 **Cloudflare D1**（取代 KV），統一入口、密碼與日誌檢視介面。
 2. **本地多帳號合併代理**：新增一支輕量本地 `.exe` 工具，以雲端 `key-hub` 為唯一帳號與 Token 帳本，對外提供單一 OpenAI **Responses API** 端點（`http://127.0.0.1:<port>/v1/responses`），將多個 Codex 帳號合併成一支 API 使用。
@@ -132,7 +132,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - **零虛擬環境／零第三方套件實測確認**：已於本機系統 Python 3.15 直接以標準庫 `urllib.request` 實測呼叫 `https://chatgpt.com/backend-api/wham/usage` 與 `/backend-api/codex/responses`，均正常穿透 Cloudflare 並直達 ChatGPT 後端 API（回傳標準 JSON `401 Unauthorized`，無 `cf-mitigated` 挑戰），搭配 `http.client.HTTPResponse` 即可逐行／逐塊透傳 SSE，完全免建 venv、免 `pip install`。
 - 雙擊／開始畫面點選 `codex-proxy.exe`（15 行 C# 啟動器）即在 **~0.12 秒**內無黑窗啟動 Python 入口檔，啟動器隨即退出（0 MB 額外常駐）；
 - 本機代理以標準庫 `ThreadingHTTPServer` 跑在背景執行緒，並直接在同一個 Tkinter 視窗裡以深色 `ttk.Treeview` 顯示帳號額度與切換主力（跨執行緒透過 `queue.Queue` ＋ `root.after(...)` 安全更新 UI）；
-- 程式結構拆分為數個乾淨的小型 `.py` 模組（如 `proxy.py`、`oauth.py`、`gui.py`、`main.pyw`），省去 PyInstaller 打包流程，改完存檔立刻生效。
+- 程式結構拆分為數個乾淨的小型 `.py` 模組（如 `proxy.py`、`oauth.py`、`gui.py`、`main.py`），省去 PyInstaller 打包流程，改完存檔立刻生效。
 
 ### 4.2 功能邊界（嚴格防膨脹）
 
@@ -154,6 +154,17 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 點擊「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。
    - 每次轉發完成後，背景異步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-hub`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「请求记录」分頁檢視本地客戶端看不到的原始請求／回應細節。
 
+#### 階段二實作補充（2026-12-06 交付時確立的具體語意）
+
+- **跨帳號重試範圍**：`429` 與 `refresh_invalid` 觸發「禁用＋切換」後，當次請求會對新帳號重試（每支帳號單次請求最多嘗試一次，全部耗盡才回 `429`／`503`）；其他非 `429` 錯誤不跨帳號重試，僅累計 `fail_count`（單回應直接透傳上游狀態碼與內文），達門檻後影響的是「之後的請求」。
+- **`401` 處理**：先經雲端強制刷新（`force: true`）後對同一帳號重試一次；刷新回 `REFRESH_INVALID` 視同憑證失效走「禁用＋切換」；`key-hub` 連不上屬基礎設施問題，回 `502` 給客戶端且不計帳號失敗次數。
+- **`fail_count` 生命週期**：本機記憶體累計，成功一次即歸零；`D1` 寫回僅發生在禁用事件（`proxy_disabled / fail_count / last_used_at / usage_error`），成功不寫回（「平常正常轉發不寫 D1」）。
+- **非串流失敗事件**：`response.failed / incomplete / cancelled` 照實回傳整顆 `response` 物件（HTTP 200，`status` 欄位表達失敗）；`error` 事件回 `502`。串流模式一律透傳原始 SSE。
+- **表格顯示**：「主要／次要」顯示剩餘額度 %（`100 - usedPercent`），優先採本機直連 `wham/usage` 的即時值，無資料時退回雲端快照，再無則顯示 `—`；無額度資料的帳號在自動挑選時視同 100% 剩餘。
+- **`/v1/models`**：靜態清單回傳 `test_model`＋`gpt-6-luna`／`gpt-5-codex`／`gpt-5`，僅供客戶端連線驗證。
+- **早期拒絕回應**（`403` Host 檢查／`404`／`400`）一律 `Connection: close`，避免未消化的請求 body 被 keep-alive 誤解析。
+- **模組分工**：`codex-proxy/` 內為 `constants.py` → `config.py` → `hub.py`（面板 API 客戶端＋背景上報器）→ `accounts.py`（Sticky 狀態機）→ `upstream.py`（直連／SSE）→ `proxy.py` → `oauth.py` → `gui.py`＋`main.py`；測試併入 `api-test/tests/`，以 `mock_hub.py`＋`mock_upstream.py` 端對端驗證（永不使用真實帳號）。
+
 #### 堅決不做在本地的功能（全部留在 `key-hub` 網頁）
 - 帳號刪除、批次啟用/停用、CPA JSON 匯入/匯出
 - 歷史請求日誌查詢、篩選與詳情檢視（統一回 `key-hub` 的「请求记录」分頁看）
@@ -167,10 +178,10 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 新增 D1 `codex_accounts` 表（含 `enabled`、`proxy_disabled`、`fail_count`、`last_used_at`、`refreshing_until`）與 `src/codex*.ts` 後端 API（含雲端集中 refresh、兩層狀態與巡檢成功自動復原、CPA JSON 匯入/全部匯出、日誌上報與保留別名 `"codex"` 防護；省略雲端貼網址 OAuth）。
    - 於標題列整合 `API Key` / `Codex 账号` 切換器，實作 `CodexTab.tsx`、將 `codex` 整合進「代理转发」（有啟用帳號才出現）、於「应用设定」將「最多重试次数」改為「`API Key 最多重试次数`」，並將 `codex_check.py` 合併進 `.github/workflows/main.yml` 統一執行與通知。
    - 從舊 `gpt-checker` 匯出帳號 CPA JSON 匯入至 `key-hub`，驗證每日巡檢與 Discord 通知正常後即可停用舊站。
-2. **階段二：本地零依賴 Python 代理工具**
-   - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-hub` 的 `/api/codex/*` 端點。
+2. **階段二：本地零依賴 Python 代理工具（已完成）**
+   - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-hub` 的 `/api/codex/*` 端點。（專案位於 `api-test/codex-proxy/` 子資料夾，測試併入 `api-test/tests/`）
    - 實作背景執行緒 `/v1/responses` 透傳（含靜態 `/v1/models`）、執行緒安全的 Sticky 額度切換與低頻狀態回寫、雲端集中 token refresh、`localhost:1455` 一鍵 OAuth、以及跨執行緒安全的同視窗帳號額度表格與操作鈕。
-   - 編譯 4.5 KB 啟動器 `.exe`（可直接右鍵釘選到開始，免 PyInstaller、免虛擬環境），完成端對端實測。
+   - 編譯 4.5 KB 啟動器 `.exe`（可直接右鍵釘選到開始，免 PyInstaller、免虛擬環境），完成端對端實測（30 項單元與整合測試，全程對本機 mock key-hub 與 mock 上游，永不使用真實帳號）。
 
 ---
 
@@ -178,7 +189,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 > 本節為交辦實作時的硬性規格。任何未列出的欄位、按鈕、套件或頁面一律不得自行新增。
 
-### 6.1 OpenAI / Codex 上游常數（直接對齊 `Artin0123/gpt-checker/src/lib/openai.ts`、`oauth.ts`、`hi.ts`）
+### 6.1 OpenAI / Codex 上游常數（對齊 `Artin0123/gpt-checker/src/lib/openai.ts`、`oauth.ts` 與保活流程；原 `hi.ts` 的保活訊息已由 `hi` 改為 `"only reply 1."`，命名同步更名 keepalive）
 
 ```text
 CLIENT_ID        = "app_EMoamEEZ73f0CkXaXp7hrann"
@@ -192,7 +203,7 @@ RESPONSES_URL    = "https://chatgpt.com/backend-api/codex/responses"
 CODEX_VERSION    = "0.155.1"
 CODEX_USER_AGENT = "codex_cli_rs/0.155.1"
 CODEX_ORIGINATOR = "codex_cli_rs"
-DEFAULT_HI_MODEL = "gpt-6-luna"
+DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna"
 KEEPALIVE_PROMPT = "only reply 1."
 ```
 
@@ -251,8 +262,8 @@ KEEPALIVE_PROMPT = "only reply 1."
 - **请求记录**：跨模式共用；若有啟用中的 Codex 帳號或 Codex 日誌，供應商篩選下拉中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`。
 - **设定**：直接整合於既有 `SettingsDialog.tsx`（共用 Discord Webhook 與 GitHub Actions URL；原「最多重试次数」更名為「`API Key 最多重试次数`」）。
 
-#### 本地 Tkinter 視窗（獨立資料夾，例如與 `api-test` 同層的 `codex-proxy/`，不混入 `api-test` 根目錄）
-- 視窗預設 `560×380`、深色平面風（底色對齊 `key-hub` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
+#### 本地 Tkinter 視窗（`api-test/codex-proxy/` 子資料夾；測試併入 `api-test/tests/`）
+- 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-hub` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
 - 視窗僅包含以下 3 塊（**禁止新增 Log 檢視區、設定編輯彈窗、系統托盤、暗亮切換或額外分頁**）：
   ```text
   +----------------------------------------------------------+

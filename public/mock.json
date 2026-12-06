@@ -1657,7 +1657,7 @@
       "usage_error": null,
       "last_run": {
         "at": "2026-12-06T08:05:00+08:00",
-        "mode": "hi",
+        "mode": "keepalive",
         "status": "sent",
         "reason": "",
         "upstream_error": null
@@ -1697,7 +1697,7 @@
       "usage_error": null,
       "last_run": {
         "at": "2026-12-06T08:06:00+08:00",
-        "mode": "hi",
+        "mode": "keepalive",
         "status": "failed",
         "reason": "429 Too Many Requests: Rate limit reached for gpt-6-luna on requests per 5 hours window, please retry later",
         "upstream_error": "429 Too Many Requests: Rate limit reached for gpt-6-luna on requests per 5 hours window, please retry later"
