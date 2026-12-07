@@ -6,7 +6,7 @@ import struct
 import xml.etree.ElementTree as ET
 import zlib
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.abspath(__file__))
 SVG_PATH = os.path.join(ROOT, "codex-proxy.svg")
 ICO_PATH = os.path.join(ROOT, "codex-proxy.ico")
 SIZES = (16, 32, 48, 64, 256)

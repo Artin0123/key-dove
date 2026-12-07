@@ -1,6 +1,7 @@
-"""端對端驗證用：起一個含 2 個假帳號的 mock key-dove，把 URL 寫進 e2e-ports.json 後常駐。
+"""端對端驗證用：起一個含 2 個假帳號的 mock key-dove，把 URL 寫進 codex-proxy/e2e-ports.json 後常駐。
 
-僅供人工驗證 codex-proxy.exe 用（python tools/e2e_hub.py），結束時直接砍掉行程。
+僅供人工驗證 codex-proxy.exe 用（於 api-test 根目錄執行 `python tests/e2e_codex_hub.py`），
+結束時直接砍掉行程。
 """
 
 import json
@@ -8,9 +9,9 @@ import os
 import sys
 import time
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # api-test/
-sys.path.insert(0, ROOT)
-sys.path.insert(0, os.path.join(ROOT, "tests"))
+HERE = os.path.dirname(os.path.abspath(__file__))  # tests/
+ROOT = os.path.dirname(HERE)  # api-test/
+sys.path.insert(0, HERE)
 
 from mock_hub import MockHub
 
@@ -36,8 +37,7 @@ def main():
     hub.add_account("acc-b", "b@example.com", "accid-b", "tok-b",
                     expires_at=FUTURE_MS, usage=usage(40, 10))
     ports = {"hub_url": hub.url}
-    here = os.path.dirname(os.path.abspath(__file__))
-    with open(os.path.join(here, "..", "e2e-ports.json"), "w", encoding="utf-8") as fh:
+    with open(os.path.join(ROOT, "codex-proxy", "e2e-ports.json"), "w", encoding="utf-8") as fh:
         json.dump(ports, fh)
     print(f"mock hub ready: {hub.url}", flush=True)
     try:

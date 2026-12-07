@@ -56,6 +56,9 @@ python -m unittest tests/test_proxy.py tests/test_gui.py
 
 :: 重新編譯 4.5 KB 啟動器（改了 launcher.cs 後，於本資料夾執行）
 build_launcher.cmd
+
+:: 人工端對端驗證 exe（於 api-test 根目錄；起 mock key-dove 並把 URL 寫進 codex-proxy/e2e-ports.json，Ctrl+C 結束）
+python tests/e2e_codex_hub.py
 ```
 
 模組分工：`constants.py`（上游常數）→ `config.py`（config.json）→ `hub.py`（面板 API 客戶端＋背景上報）
