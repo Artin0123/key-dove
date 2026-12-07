@@ -98,6 +98,16 @@ def _scale_tk(root: tk.Tk) -> float:
     return scale
 
 
+def hscroll_visible(first, last) -> bool:
+    """水平捲軸顯示決策（純邏輯，供測試直接驗證）：
+    內容寬度超出可視範圍（已捲動或右侧還有未顯示部分）才顯示；壞輸入視為不需要。"""
+    try:
+        f, l = float(first), float(last)
+    except (TypeError, ValueError):
+        return False
+    return f > 0.0 or l < 1.0
+
+
 class App:
     def __init__(
         self,
@@ -300,11 +310,11 @@ class App:
 
     def _on_xscroll(self, first: str, last: str) -> None:
         self.hscroll.set(first, last)
-        need = float(first) > 0.0 or float(last) < 1.0
-        if need and not self._hscroll_visible:
-            self.hscroll.grid(row=1, column=0, sticky="ew")
-            self._hscroll_visible = True
-        elif not need and self._hscroll_visible:
+        if hscroll_visible(first, last):
+            if not self._hscroll_visible:
+                self.hscroll.grid(row=1, column=0, sticky="ew")
+                self._hscroll_visible = True
+        elif self._hscroll_visible:
             self.hscroll.grid_remove()
             self._hscroll_visible = False
 

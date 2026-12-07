@@ -128,7 +128,9 @@ class TestGuiSmoke(unittest.TestCase):
                 if os.path.exists(tmp):
                     os.remove(tmp)
 
-    def test_long_email_preserved(self):
+    def test_long_email_fits_columns_and_hscroll_logic(self):
+        """超長 Email 撐寬 email 欄 + 水平捲軸決策——全程不顯示視窗。
+        顯示分支用純邏輯與直接驅動回呼驗證（不依賴實際渲染/DPI）。"""
         long_email = "very.long.account.name.for.testing.overflow.and.ellipsis@enterprise-subdomain.example.com"
         rows = make_rows() + [
             {"id": "acc-long", "email": long_email, "account_id": "accid-long",
@@ -160,18 +162,29 @@ class TestGuiSmoke(unittest.TestCase):
             for col in ("plan", "primary", "secondary", "status"):
                 self.assertFalse(app.tree.column(col, "stretch"))
 
-            # 超長 Email 應撐大 email minwidth 並於預設視窗寬度下顯示水平捲軸
-            self.root.deiconify()
-            self.root.update()
+            # 超長 Email 撐大 email minwidth（font.measure 不需映射視窗）
             email_w = app.tree.column("email", "minwidth")
             self.assertGreater(email_w, round(gui.BASE_COL_WIDTHS["email"] * app._scale))
-            self.assertTrue(app._hscroll_visible)
 
-            # 視窗拉寬至足以容納全部欄位後，水平捲軸應自動隱藏
-            needed_w = sum(app.tree.column(c, "minwidth") for c in gui.COLUMNS) + round(80 * app._scale)
-            self.root.geometry(f"{needed_w}x{app.default_size[1]}")
-            self.root.update()
-            self.assertFalse(app._hscroll_visible)
+            # 產品保證（算術而非渲染）：預設視窗寬度下全部欄位必然超出 → 捲軸會出現
+            needed_w = sum(app.tree.column(c, "minwidth") for c in gui.COLUMNS)
+            self.assertGreater(needed_w, app.default_size[0])
+
+            # 捲軸決策（純邏輯）
+        sv = gui.hscroll_visible
+        self.assertTrue(sv("0.1", "0.9"))     # 兩邊都超出 → 顯示
+        self.assertTrue(sv("0.2", "1.0"))    # 已捲動 → 顯示
+        self.assertFalse(sv("0.0", "1.0"))    # 沒超出 → 隱藏
+        self.assertFalse(sv(None, None))          # 壞輸入 → 隱藏
+
+        # 整合：直接驅動回呼驗開關（不需映射視窗、不營 update）
+        self.assertFalse(app._hscroll_visible)
+        app._on_xscroll("0.1", "0.9")
+        self.assertTrue(app._hscroll_visible)
+        self.assertEqual(app.hscroll.winfo_manager(), "grid")
+        app._on_xscroll("0.0", "1.0")
+        self.assertFalse(app._hscroll_visible)
+        self.assertEqual(app.hscroll.winfo_manager(), "")
 
 
 if __name__ == "__main__":
