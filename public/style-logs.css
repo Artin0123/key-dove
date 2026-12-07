@@ -11,13 +11,14 @@
     max-width: 100%;
 }
 
-.logs-filter-field--key {
-    flex: 1 1 9.5rem;
+.logs-filter-field--model {
+    flex: 0 1 11rem;
     min-width: 0;
+    max-width: 100%;
 }
 
-.logs-filter-field--model {
-    flex: 1 1 9.5rem;
+.logs-filter-field--key {
+    flex: 1 1 12rem;
     min-width: 0;
 }
 

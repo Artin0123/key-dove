@@ -323,18 +323,6 @@ export function LogsTab({
           />
         </label>
 
-        <label class="field logs-filter-field--key">
-          <span class="field-label">密钥或账号搜寻</span>
-          <input
-            type="search"
-            id="logs-f-key"
-            class="input-text input-mono"
-            placeholder="sk-... / email"
-            value={filterKey}
-            onInput={(e) => setFilterKey((e.target as HTMLInputElement).value)}
-          />
-        </label>
-
         <label class="field logs-filter-field--model">
           <span class="field-label">模型搜寻</span>
           <input
@@ -344,6 +332,18 @@ export function LogsTab({
             placeholder="gpt-4o"
             value={filterModel}
             onInput={(e) => setFilterModel((e.target as HTMLInputElement).value)}
+          />
+        </label>
+
+        <label class="field logs-filter-field--key">
+          <span class="field-label">密钥或账号搜寻</span>
+          <input
+            type="search"
+            id="logs-f-key"
+            class="input-text input-mono"
+            placeholder="sk-... / email"
+            value={filterKey}
+            onInput={(e) => setFilterKey((e.target as HTMLInputElement).value)}
           />
         </label>
 
