@@ -352,17 +352,33 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
         "label": label,
         "status": "failed",
         "reason": "",
+        "http_status": None,
         "usage": account.get("usage"),
         "anomalies": [],
         "upstream_error": None,
         "status_update": None,
     }
 
+    def last_run(status, reason):
+        return {
+            "last_run": {
+                "at": datetime.now(timezone.utc).isoformat(),
+                "mode": "keepalive",
+                "status": status,
+                "reason": reason,
+                "http_status": result["http_status"],
+                "upstream_error": result["upstream_error"],
+            }
+        }
+
     current = dict(account)
     if not current.get("account_id"):
         result["reason"] = "缺少 account_id，无法查询额度；请重新登录或导入补齐"
         result["anomalies"].append(result["reason"])
-        result["status_update"] = {"usage_error": result["reason"]}
+        result["status_update"] = {
+            "usage_error": result["reason"],
+            **last_run("failed", result["reason"]),
+        }
         return result
 
     def refresh(force=False):
@@ -385,17 +401,6 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
                 refresh(force=True)
                 return fetch_usage(current["access_token"], current["account_id"])
             raise
-
-    def last_run(status, reason):
-        return {
-            "last_run": {
-                "at": datetime.now(timezone.utc).isoformat(),
-                "mode": "keepalive",
-                "status": status,
-                "reason": reason,
-                "upstream_error": result["upstream_error"],
-            }
-        }
 
     try:
         if needs_refresh(current, now_ms):
@@ -421,6 +426,7 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
                     current["access_token"], current["account_id"], model
                 )
             result["status"] = "sent"
+            result["http_status"] = status
             result["upstream_error"] = upstream_error
             result["reason"] = (
                 f"窗口 {w['name']}；对方回报错误，仍算送出：{upstream_error}"
@@ -445,6 +451,8 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
         return result
     except (UpstreamError, RuntimeError) as err:
         message = str(err)
+        if isinstance(err, UpstreamError) and err.status is not None:
+            result["http_status"] = err.status
         result["status"] = "failed"
         result["reason"] = message
         result["anomalies"].insert(0, message)

@@ -237,6 +237,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         self.assertIs(result["status_update"]["recover_if_ok"], True)
         self.assertEqual(result["status_update"]["last_run"]["mode"], "keepalive")
         self.assertEqual(result["status_update"]["last_run"]["status"], "sent")
+        self.assertEqual(result["status_update"]["last_run"]["http_status"], 200)
 
     def test_run_account_skips_started_window_401_forces_refresh_and_checks_quota_recovery(self):
         account = {
@@ -293,6 +294,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         # 额度已满 100%：不自动恢复转发态
         self.assertIs(result["status_update"]["recover_if_ok"], False)
         self.assertEqual(result["status_update"]["last_run"]["status"], "skipped")
+        self.assertIsNone(result["status_update"]["last_run"]["http_status"])
         self.assertEqual(refresh_calls, [True])
         self.assertEqual(usage_calls, ["at-stale", "at-fresh"])
 

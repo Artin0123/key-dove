@@ -170,7 +170,9 @@ export async function apiRequest<T = any>(
               email: item.email || "",
               account_id: item.account_id || "",
               plan_type: item.plan_type || "",
-              expires_at: item.expires_at || 0,
+              last_refresh_at: item.last_refresh
+                ? Date.parse(item.last_refresh) || 0
+                : 0,
               enabled: true,
               proxy_disabled: false,
               fail_count: 0,

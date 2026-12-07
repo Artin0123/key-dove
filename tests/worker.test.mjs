@@ -3512,7 +3512,8 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(a.account_id, "acct-test-1111");
   assert.equal(a.plan_type, "plus");
   assert.equal(a.enabled, true);
-  assert.ok(a.expires_at > 0);
+  assert.ok(a.last_refresh_at > 0);
+  assert.equal("expires_at" in a, false);
   // 列表不得泄漏任何明文 token
   assert.equal("access_token" in a, false);
   assert.equal("refresh_token" in a, false);

@@ -198,7 +198,7 @@
     white-space: nowrap;
 }
 
-/* ── Reset time / Updated / Status code / Error message columns ────────── */
+/* ── Reset time / Updated / Detail columns ─────────────────────────────── */
 
 .data-table th.codex-reset-col,
 .data-table td.codex-reset-col {
@@ -242,16 +242,23 @@
     white-space: nowrap;
 }
 
-.data-table th.codex-code-col,
-.data-table td.codex-code-col {
-    width: 5.25rem;
-    white-space: nowrap;
-    font-variant-numeric: tabular-nums;
+.data-table th.codex-detail-col,
+.data-table td.codex-detail-col {
+    min-width: 15rem;
 }
 
-.data-table th.codex-msg-col,
-.data-table td.codex-msg-col {
-    min-width: 10rem;
+.codex-detail-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+}
+
+.codex-detail-code {
+    flex-shrink: 0;
+    font-size: var(--text-sm);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
 }
 
 .codex-result-msg {
@@ -261,6 +268,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+}
+
+.codex-detail-msg--muted {
+    color: var(--text-muted);
 }
 
 .codex-muted-dash {

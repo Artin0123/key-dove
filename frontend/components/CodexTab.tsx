@@ -126,8 +126,11 @@ function formatResetInfo(
   };
 }
 
-/** 拆出状态码与干净错误讯息（去掉上游冗长前缀） */
-function parseResultError(raw: string): { code: string; message: string } {
+/** 拆出数字状态码与干净讯息（去掉上游冗长前缀） */
+function parseResultError(
+  raw: string,
+  fallbackStatus?: number | null,
+): { code: string; message: string } {
   let text = raw
     .replace(
       /^(?:keepalive failed|usage fetch failed|token refresh failed|refresh_invalid)\s*[:：]\s*/i,
@@ -143,7 +146,118 @@ function parseResultError(raw: string): { code: string; message: string } {
     const cf = text.match(/\bHTTP\s+(\d{3})\b/i);
     if (cf) code = cf[1];
   }
-  return { code: code || "失败", message: text || raw.trim() };
+  if (!code && typeof fallbackStatus === "number" && fallbackStatus > 0) {
+    code = String(fallbackStatus);
+  }
+  return { code, message: text || raw.trim() };
+}
+
+interface CodexDetailView {
+  tone: "ok" | "fail" | "muted";
+  code: string;
+  message: string;
+  copyValue: string;
+}
+
+function formatCodexDetail(a: CodexAccount): CodexDetailView | null {
+  const lastRun = a.last_run;
+  const usageError = (a.usage_error || "").trim();
+
+  if (lastRun) {
+    if (lastRun.status === "failed") {
+      const raw = (
+        lastRun.upstream_error ||
+        lastRun.reason ||
+        usageError ||
+        "未知错误"
+      ).trim();
+      const parsed = parseResultError(raw, lastRun.http_status);
+      const copyValue = [parsed.code, parsed.message].filter(Boolean).join(" ");
+      return {
+        tone: "fail",
+        code: parsed.code,
+        message: parsed.message,
+        copyValue,
+      };
+    }
+
+    if (lastRun.status === "sent") {
+      if (lastRun.upstream_error) {
+        const parsed = parseResultError(
+          lastRun.upstream_error,
+          lastRun.http_status,
+        );
+        const copyValue = [parsed.code, parsed.message]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          tone: "fail",
+          code: parsed.code,
+          message: parsed.message,
+          copyValue,
+        };
+      }
+      if (usageError) {
+        const parsed = parseResultError(usageError);
+        const copyValue = [parsed.code, parsed.message]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          tone: "fail",
+          code: parsed.code,
+          message: parsed.message,
+          copyValue,
+        };
+      }
+      const code = String(
+        typeof lastRun.http_status === "number" && lastRun.http_status > 0
+          ? lastRun.http_status
+          : 200,
+      );
+      const rawReason = (lastRun.reason || "").trim();
+      const message = /^窗口\s+\S+$/.test(rawReason) ? "" : rawReason;
+      return {
+        tone: "ok",
+        code,
+        message,
+        copyValue: "",
+      };
+    }
+
+    if (lastRun.status === "skipped") {
+      if (usageError) {
+        const parsed = parseResultError(usageError);
+        const copyValue = [parsed.code, parsed.message]
+          .filter(Boolean)
+          .join(" ");
+        return {
+          tone: "fail",
+          code: parsed.code,
+          message: parsed.message,
+          copyValue,
+        };
+      }
+      return {
+        tone: "muted",
+        code: "",
+        message: (lastRun.reason || "").trim() || "已跳过",
+        copyValue: "",
+      };
+    }
+  }
+
+  if (usageError) {
+    const parsed = parseResultError(usageError);
+    const copyValue = [parsed.code, parsed.message].filter(Boolean).join(" ");
+    return {
+      tone: "fail",
+      code: parsed.code,
+      message: parsed.message,
+      copyValue,
+    };
+  }
+
+  return null;
 }
 
 function usageRows(a: CodexAccount) {
@@ -441,12 +555,12 @@ export function CodexSourcesView({
                   )}
                   <span class="provider-card-counts">
                     <span>
+                      上次刷新{" "}
                       <strong>
-                        {a.expires_at
-                          ? formatLocalDateTime(a.expires_at)
+                        {a.last_refresh_at
+                          ? formatLocalDateTime(a.last_refresh_at)
                           : "—"}
-                      </strong>{" "}
-                      到期
+                      </strong>
                     </span>
                   </span>
                 </div>
@@ -494,11 +608,8 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
             <th scope="col" class="codex-updated-col">
               上次更新
             </th>
-            <th scope="col" class="codex-code-col">
-              状态码
-            </th>
-            <th scope="col" class="codex-msg-col">
-              错误讯息
+            <th scope="col" class="codex-detail-col">
+              详情
             </th>
           </tr>
         </thead>
@@ -512,21 +623,7 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
                 ? formatLocalDateTime(a.usage.fetchedAt * 1000)
                 : "") ||
               (a.updated_at ? formatLocalDateTime(a.updated_at) : "");
-            const rawError =
-              (lastRun?.status === "failed"
-                ? lastRun.upstream_error || lastRun.reason
-                : lastRun?.upstream_error) ||
-              a.usage_error ||
-              "";
-            const isFailed =
-              lastRun?.status === "failed" ||
-              !!lastRun?.upstream_error ||
-              !!a.usage_error;
-            const hasResult = !!lastRun || !!a.usage || !!a.usage_error;
-            const parsedErr =
-              isFailed && rawError
-                ? parseResultError(rawError)
-                : { code: "失败", message: "" };
+            const detail = formatCodexDetail(a);
 
             return (
               <tr key={a.id}>
@@ -590,35 +687,43 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
                 <td class="codex-updated-col">
                   <span class="codex-run-time">{updatedTime || "—"}</span>
                 </td>
-                <td class="codex-code-col">
-                  {!hasResult ? (
+                <td class="codex-detail-col">
+                  {!detail ? (
                     <span class="codex-muted-dash">—</span>
-                  ) : isFailed ? (
-                    <span class="codex-status--fail">{parsedErr.code}</span>
                   ) : (
-                    <span class="codex-status--ok">200</span>
-                  )}
-                </td>
-                <td class="codex-msg-col">
-                  {!hasResult ? (
-                    <span class="codex-muted-dash">—</span>
-                  ) : isFailed ? (
-                    <div class="dk-msg-line">
-                      <span
-                        class="codex-result-msg codex-status--fail"
-                        title={parsedErr.message}
-                      >
-                        {parsedErr.message || "未知错误"}
-                      </span>
-                      {parsedErr.message && (
+                    <div class="codex-detail-line">
+                      {detail.code && (
+                        <span
+                          class={`codex-detail-code ${
+                            detail.tone === "fail"
+                              ? "codex-status--fail"
+                              : "codex-status--ok"
+                          }`}
+                        >
+                          {detail.code}
+                        </span>
+                      )}
+                      {detail.message && (
+                        <span
+                          class={`codex-result-msg${
+                            detail.tone === "fail"
+                              ? " codex-status--fail"
+                              : detail.tone === "muted"
+                                ? " codex-detail-msg--muted"
+                                : ""
+                          }`}
+                          title={detail.copyValue || detail.message}
+                        >
+                          {detail.message}
+                        </span>
+                      )}
+                      {detail.tone === "fail" && detail.copyValue && (
                         <CopyButton
-                          value={parsedErr.message}
-                          title="复制错误讯息"
+                          value={detail.copyValue}
+                          title="复制详情"
                         />
                       )}
                     </div>
-                  ) : (
-                    <span class="na">(none)</span>
                   )}
                 </td>
               </tr>

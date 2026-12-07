@@ -121,6 +121,7 @@ export interface CodexRunRecord {
   mode: "keepalive";
   status: "sent" | "skipped" | "failed";
   reason: string | null;
+  http_status?: number | null;
   upstream_error?: string | null;
 }
 
@@ -129,7 +130,7 @@ export interface CodexAccount {
   email: string;
   account_id: string;
   plan_type: string;
-  expires_at: number;
+  last_refresh_at: number;
   enabled: boolean;
   proxy_disabled: boolean;
   fail_count: number;

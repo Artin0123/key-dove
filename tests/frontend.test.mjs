@@ -1262,7 +1262,7 @@ test("Editor JSON status labels, ResultsTab status code sorting, and LogsTab det
   );
 });
 
-test("CodexSourcesView and CodexResultsView render cards, quota labels, reset time, and upstream_error codes", () => {
+test("CodexSourcesView and CodexResultsView render cards, quota labels, reset time, and aligned detail column", () => {
   const srcRoot = createMockElement("div");
   const nowSec = Math.floor(Date.now() / 1000);
   const accounts = [
@@ -1271,7 +1271,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
       email: "ok@example.com",
       account_id: "acct-1",
       plan_type: "plus",
-      expires_at: Date.now() + 3_600_000,
+      last_refresh_at: Date.now() - 600_000,
       enabled: true,
       usage: {
         fetchedAt: nowSec,
@@ -1298,7 +1298,8 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
         at: new Date().toISOString(),
         mode: "keepalive",
         status: "sent",
-        reason: "",
+        reason: "窗口 primary",
+        http_status: 200,
         upstream_error: null,
       },
       updated_at: Date.now(),
@@ -1308,7 +1309,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
       email: "err@example.com",
       account_id: "acct-2",
       plan_type: "pro",
-      expires_at: Date.now() + 3_600_000,
+      last_refresh_at: 0,
       enabled: false,
       usage: null,
       usage_error: null,
@@ -1317,7 +1318,27 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
         mode: "keepalive",
         status: "sent",
         reason: "keepalive error",
+        http_status: 429,
         upstream_error: "429 Too Many Requests",
+      },
+      updated_at: Date.now(),
+    },
+    {
+      id: "c3",
+      email: "skip@example.com",
+      account_id: "acct-3",
+      plan_type: "free",
+      last_refresh_at: Date.now() - 3_600_000,
+      enabled: true,
+      usage: null,
+      usage_error: null,
+      last_run: {
+        at: new Date().toISOString(),
+        mode: "keepalive",
+        status: "skipped",
+        reason: "窗口已开始倒数，不用再送",
+        http_status: null,
+        upstream_error: null,
       },
       updated_at: Date.now(),
     },
@@ -1336,7 +1357,8 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
   assert.ok(srcText.includes("测试模型"));
   assert.ok(srcText.includes("全部导出"));
   assert.ok(srcText.includes("导入账号"));
-  assert.ok(srcText.includes("到期"));
+  assert.ok(srcText.includes("上次刷新"));
+  assert.ok(!srcText.includes("到期"), "card should show 上次刷新 instead of 到期");
   assert.ok(!srcText.includes("acct-1"), "account_id must stay hidden on card");
 
   const resRoot = createMockElement("div");
@@ -1348,13 +1370,18 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
     resRoot,
   );
   const resText = textOf(resRoot).replace(/\s+/g, " ");
+  assert.ok(resText.includes("详情"));
+  assert.ok(!resText.includes("状态码"));
+  assert.ok(!resText.includes("错误讯息"));
   assert.ok(resText.includes("主要"));
   assert.ok(resText.includes("次要"));
   assert.ok(resText.includes("75 %"));
   assert.ok(resText.includes("5 天"), "4.5 days must ceil to 5 天");
   assert.ok(resText.includes("200"));
+  assert.ok(!resText.includes("窗口 primary"), "internal window tag must not render as an upstream message");
   assert.ok(resText.includes("429"));
   assert.ok(resText.includes("Too Many Requests"));
+  assert.ok(resText.includes("窗口已开始倒数，不用再送"));
 });
 
 test("ProxyTab exposes codex supplier only with enabled accounts, shows local proxy URL, and SettingsDialog removes manual mode", () => {

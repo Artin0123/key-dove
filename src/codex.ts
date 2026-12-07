@@ -200,16 +200,15 @@ export function parseCpaItem(value: any): {
   };
 }
 
-/** D1 資料列 → CPA 匯出格式（單筆；last_refresh 以 updated_at 近似） */
+/** D1 資料列 → CPA 匯出格式（單筆；無 last_refresh_at 時以 updated_at 近似） */
 export function toCpa(row: any): any {
+  const refreshTs = Number(row.last_refresh_at) || Number(row.updated_at) || 0;
   const out: any = {
     id_token: row.id_token || "",
     access_token: row.access_token || "",
     refresh_token: row.refresh_token || "",
     account_id: row.account_id || "",
-    last_refresh: row.updated_at
-      ? new Date(Number(row.updated_at)).toISOString()
-      : "",
+    last_refresh: refreshTs ? new Date(refreshTs).toISOString() : "",
     email: row.email || "",
     type: "codex",
     expired: row.expires_at

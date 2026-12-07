@@ -88,7 +88,7 @@ function serializeAccountRow(row: any, withTokens = false): any {
     email: row.email || "",
     account_id: row.account_id || "",
     plan_type: row.plan_type || "",
-    expires_at: Number(row.expires_at) || 0,
+    last_refresh_at: Number(row.last_refresh_at) || 0,
     enabled: !!row.enabled,
     proxy_disabled: !!row.proxy_disabled,
     fail_count: Number(row.fail_count) || 0,
@@ -99,6 +99,7 @@ function serializeAccountRow(row: any, withTokens = false): any {
     updated_at: Number(row.updated_at) || 0,
   };
   if (withTokens) {
+    out.expires_at = Number(row.expires_at) || 0;
     out.id_token = row.id_token || "";
     out.access_token = row.access_token || "";
     out.refresh_token = row.refresh_token || "";
@@ -237,14 +238,22 @@ async function upsertCodexCredentials(
     if (cred.account_id) byAccountId.set(cred.account_id, id);
     else if (cred.email) byEmailOnly.set(cred.email, id);
 
+    const parsedRefresh = cred.last_refresh ? Date.parse(cred.last_refresh) : NaN;
+    const lastRefreshAt =
+      !Number.isNaN(parsedRefresh) && parsedRefresh > 0
+        ? parsedRefresh
+        : reactivate
+          ? now
+          : 0;
+
     stmts.push(
       db
         .prepare(
           "INSERT INTO codex_accounts (" +
             "id, email, account_id, plan_type, id_token, access_token, " +
-            "refresh_token, expires_at, enabled, proxy_disabled, fail_count, last_used_at, " +
+            "refresh_token, expires_at, last_refresh_at, enabled, proxy_disabled, fail_count, last_used_at, " +
             "refreshing_until, usage_json, usage_error, last_run_json, updated_at" +
-            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, NULL, NULL, NULL, ?) " +
+            ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, 0, 0, NULL, NULL, NULL, ?) " +
             "ON CONFLICT(id) DO UPDATE SET " +
             "email = excluded.email, " +
             "account_id = excluded.account_id, " +
@@ -253,6 +262,7 @@ async function upsertCodexCredentials(
             "access_token = excluded.access_token, " +
             "refresh_token = excluded.refresh_token, " +
             "expires_at = excluded.expires_at, " +
+            "last_refresh_at = CASE WHEN excluded.last_refresh_at > 0 THEN excluded.last_refresh_at ELSE codex_accounts.last_refresh_at END, " +
             (reactivate
               ? "enabled = 1, proxy_disabled = 0, fail_count = 0, usage_error = NULL, "
               : "") +
@@ -267,6 +277,7 @@ async function upsertCodexCredentials(
           cred.access_token,
           cred.refresh_token,
           cred.expires_at,
+          lastRefreshAt,
           now,
         ),
     );
@@ -543,11 +554,12 @@ export async function handleCodexRefresh(
         );
         const email = fields.email || current.email || "";
         const planType = fields.plan_type || current.plan_type || "";
+        const refreshedAt = Date.now();
         await db
           .prepare(
             "UPDATE codex_accounts SET " +
               "id_token = ?, access_token = ?, refresh_token = ?, expires_at = ?, " +
-              "email = ?, plan_type = ?, updated_at = ?, refreshing_until = 0 " +
+              "last_refresh_at = ?, email = ?, plan_type = ?, updated_at = ?, refreshing_until = 0 " +
               "WHERE id = ?",
           )
           .bind(
@@ -555,9 +567,10 @@ export async function handleCodexRefresh(
             fields.access_token,
             fields.refresh_token,
             fields.expires_at,
+            refreshedAt,
             email,
             planType,
-            Date.now(),
+            refreshedAt,
             id,
           )
           .run();
