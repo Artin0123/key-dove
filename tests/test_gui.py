@@ -156,6 +156,9 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertEqual(values_long[2], "55%")
             self.assertEqual(values_long[3], "20%")
             self.assertEqual(values_long[4], "待命")
+            self.assertTrue(app.tree.column("email", "stretch"))
+            for col in ("plan", "primary", "secondary", "status"):
+                self.assertFalse(app.tree.column(col, "stretch"))
 
 
 if __name__ == "__main__":

@@ -137,11 +137,11 @@ class App:
         self.tree.heading("primary", text=HEADINGS[2])
         self.tree.heading("secondary", text=HEADINGS[3])
         self.tree.heading("status", text=HEADINGS[4])
-        self.tree.column("email", width=round(270 * scale), anchor="w")
-        self.tree.column("plan", width=round(70 * scale), anchor="center")
-        self.tree.column("primary", width=round(75 * scale), anchor="center")
-        self.tree.column("secondary", width=round(75 * scale), anchor="center")
-        self.tree.column("status", width=round(95 * scale), anchor="center")
+        self.tree.column("email", width=round(270 * scale), anchor="w", stretch=True)
+        self.tree.column("plan", width=round(70 * scale), anchor="center", stretch=False)
+        self.tree.column("primary", width=round(75 * scale), anchor="center", stretch=False)
+        self.tree.column("secondary", width=round(75 * scale), anchor="center", stretch=False)
+        self.tree.column("status", width=round(95 * scale), anchor="center", stretch=False)
         self.tree.pack(fill="both", expand=True)
 
         # ── 第 2 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
