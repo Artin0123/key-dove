@@ -212,13 +212,13 @@ class App:
         self.btn_sync.configure(state=state)
         self.btn_oauth.configure(state=state)
 
-    # ── 畫面刷新 ────────────────────────────────────────────────────────
+    # ── 畫面更新 ────────────────────────────────────────────────────────
 
     def _refresh_status(self, message: str | None = None) -> None:
         if message is not None:
             self.status_var.set(message)
             return
-        suffix = "" if self.proxy_ok is not False else "（連接埠被占用）"
+        suffix = "" if self.proxy_ok is not False else "（連接埠被佔用）"
         self.status_var.set(f"127.0.0.1:{self.port}{suffix}")
 
     def _refresh_table(self) -> None:
@@ -252,7 +252,7 @@ class App:
                 "填入這兩項後存檔：\n"
                 '• "hub_url"：你的 key-dove 網址（例如 "https://your-key-dove.pages.dev"）\n'
                 '• "password"：key-dove 的 ADMIN_PASSWORD\n\n'
-                "存檔後直接點擊「同步雲端」即可。",
+                "存檔後直接點選「同步雲端」即可。",
             )
             return False
         return True
@@ -308,7 +308,7 @@ class App:
         self.put("refresh")
 
     def _usage_worker(self, gen: int = 0) -> None:
-        """小併發直連 wham/usage 更新本機即時額度（401 先經雲端強制刷新重試一次）。"""
+        """小併發直連 wham/usage 更新本機即時額度（401 先經雲端強制更新重試一次）。"""
         try:
             targets = self.manager.usage_targets()
         except Exception:
@@ -355,7 +355,7 @@ class App:
             disabled = bool(acct.proxy_disabled)
         if disabled:
             messagebox.showinfo(
-                "codex-proxy", "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理转发」手動恢復。")
+                "codex-proxy", "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理轉發」手動恢復。")
             return
         if self.manager.set_active_manual(selected):
             config.set_active_account(selected)

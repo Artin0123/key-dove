@@ -242,16 +242,16 @@ export function DeadKeysTab({
     <section class="tab-panel active" id="tab-deadkeys">
       <div class="panel-head">
         <div>
-          <h2>失效密钥</h2>
+          <h2>失效金鑰</h2>
           <p class="muted">
-            自动记录已失效的 Key、失效时间与供应商回传的错误讯息。
+            自動紀錄已失效的 Key、失效時間與供應商回傳的錯誤訊息。
           </p>
         </div>
       </div>
 
       <div id="dk-filter-panel" class="dk-filter-panel">
         <label class="field dk-filter-field--host">
-          <span class="field-label">供应商</span>
+          <span class="field-label">供應商</span>
           <CustomSelect
             id="dk-f-host"
             value={filterHost}
@@ -261,7 +261,7 @@ export function DeadKeysTab({
         </label>
 
         <label class="field dk-filter-field--code">
-          <span class="field-label">状态码</span>
+          <span class="field-label">狀態碼</span>
           <CustomSelect
             id="dk-f-code"
             value={filterCode}
@@ -271,7 +271,7 @@ export function DeadKeysTab({
         </label>
 
         <label class="field dk-filter-field--key">
-          <span class="field-label">Key 搜寻</span>
+          <span class="field-label">Key 搜尋</span>
           <input
             type="search"
             id="dk-f-key"
@@ -291,7 +291,7 @@ export function DeadKeysTab({
 
       {sortedItems.length === 0 ? (
         <div id="dk-empty" class="state-card">
-          尚无失效的密钥记录。
+          尚無失效的金鑰紀錄。
         </div>
       ) : (
         <div id="dk-table-wrap" class="table-scroll" ref={tableWrapRef}>
@@ -304,7 +304,7 @@ export function DeadKeysTab({
                   data-sort="host"
                   onClick={() => toggleSort("host")}
                 >
-                  供应商<span class="sort-indicator">{sortArrow("host")}</span>
+                  供應商<span class="sort-indicator">{sortArrow("host")}</span>
                 </th>
                 <th class="dk-key-col" scope="col">
                   KEY
@@ -315,7 +315,7 @@ export function DeadKeysTab({
                   data-sort="date"
                   onClick={() => toggleSort("date")}
                 >
-                  失效时间<span class="sort-indicator">{sortArrow("date")}</span>
+                  失效時間<span class="sort-indicator">{sortArrow("date")}</span>
                 </th>
                 <th
                   class="dk-code-col"
@@ -323,10 +323,10 @@ export function DeadKeysTab({
                   data-sort="code"
                   onClick={() => toggleSort("code")}
                 >
-                  状态码<span class="sort-indicator">{sortArrow("code")}</span>
+                  狀態碼<span class="sort-indicator">{sortArrow("code")}</span>
                 </th>
                 <th class="dk-msg-col" scope="col">
-                  错误讯息
+                  錯誤訊息
                 </th>
               </tr>
             </thead>
@@ -346,7 +346,7 @@ export function DeadKeysTab({
                           <span class="dk-key-desktop">{maskKey(dk.api_key)}</span>
                           <span class="dk-key-mobile">{maskKeyMobile(dk.api_key)}</span>
                         </code>
-                        <CopyButton value={dk.api_key} title="复制 KEY" className="dk-copy-btn" />
+                        <CopyButton value={dk.api_key} title="複製 KEY" className="dk-copy-btn" />
                       </div>
                     </td>
                     <td class="dk-date-col">
@@ -362,7 +362,7 @@ export function DeadKeysTab({
                             <span class="dk-msg" title={errMsg}>
                               {truncate(errMsg)}
                             </span>
-                            <CopyButton value={errMsg} title="复制错误讯息" />
+                            <CopyButton value={errMsg} title="複製錯誤訊息" />
                           </>
                         ) : (
                           <span class="na">(none)</span>

@@ -126,7 +126,7 @@ def wait_for_callback(
     expected_state: str = "",
     server: _CallbackServer | None = None,
 ) -> str:
-    """阻塞等待瀏覽器回呼；超時或被拒絕拋 OAuthError。回傳 code。"""
+    """阻塞等待瀏覽器回呼；逾時或被拒絕拋 OAuthError。回傳 code。"""
     srv = server if server is not None else _CallbackServer(expected_state=expected_state)
     try:
         deadline = time.monotonic() + timeout_s
@@ -163,17 +163,17 @@ def exchange_code(code: str, code_verifier: str) -> dict:
             raw = err.read().decode("utf-8", "replace")
         finally:
             err.close()
-        raise OAuthError(f"token 交换失败：HTTP {err.code} {raw[:200]}") from err
+        raise OAuthError(f"token 交換失敗：HTTP {err.code} {raw[:200]}") from err
     except (URLError, OSError) as err:
-        raise OAuthError(f"连接 auth.openai.com 失败：{err}") from err
+        raise OAuthError(f"連線 auth.openai.com 失敗：{err}") from err
     try:
         data = json.loads(body)
     except ValueError as err:
-        raise OAuthError("token endpoint 回应不是 JSON") from err
+        raise OAuthError("token endpoint 回應不是 JSON") from err
     if not isinstance(data, dict) or not data.get("access_token"):
-        raise OAuthError("token 回应缺少 access_token")
+        raise OAuthError("token 回應缺少 access_token")
     if not data.get("refresh_token"):
-        raise OAuthError("token 回应缺少 refresh_token（请确认授权页有勾选离线存取）")
+        raise OAuthError("token 回應缺少 refresh_token（請確認授權頁有勾選離線存取）")
     return data
 
 
@@ -186,7 +186,7 @@ def build_cpa_fields(tokens: dict) -> dict:
         at_claims = upstream.codex_claims(access_token) or {}
         claims = {**at_claims, **{k: v for k, v in claims.items() if v}}
     if not claims.get("account_id"):
-        raise OAuthError("OAuth 回应缺少 account_id（chatgpt_account_id）")
+        raise OAuthError("OAuth 回應缺少 account_id（chatgpt_account_id）")
     expires_in = tokens.get("expires_in")
     expires_at = int(time.time() * 1000 + expires_in * 1000) if isinstance(expires_in, (int, float)) else 0
     return {
@@ -202,9 +202,9 @@ def build_cpa_fields(tokens: dict) -> dict:
 
 
 def run_flow(hub_client) -> dict:
-    """一鍵 OAuth：先綁定 1455 → 開瀏覽器 → 等 callback → 換 token → 上傳雲端。回傳上傳欄位。
+    """一鍵 OAuth：先繫結 1455 → 開瀏覽器 → 等 callback → 換 token → 上傳雲端。回傳上傳欄位。
 
-    供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被占用時在綁定階段即報錯，
+    供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被佔用時在繫結階段即報錯，
     不會先開出無效的瀏覽器授權頁，也消除快速回呼競態。
     """
     code_verifier, code_challenge = make_pkce()
@@ -213,7 +213,7 @@ def run_flow(hub_client) -> dict:
     try:
         server = _CallbackServer(expected_state=state)
     except OSError as err:
-        raise OAuthError(f"無法監聽 127.0.0.1:{CALLBACK_PORT}（連接埠被占用）：{err}") from err
+        raise OAuthError(f"無法監聽 127.0.0.1:{CALLBACK_PORT}（連接埠被佔用）：{err}") from err
     try:
         if not webbrowser.open(url):
             raise OAuthError("無法開啟瀏覽器，請手動開啟授權頁：\n" + url)

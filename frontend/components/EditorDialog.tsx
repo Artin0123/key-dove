@@ -15,9 +15,9 @@ export interface EditorDialogProps {
 }
 
 const SORT_LABELS = {
-  none: "预设排序",
-  asc: "递增排序",
-  desc: "递减排序",
+  none: "預設排序",
+  asc: "遞增排序",
+  desc: "遞減排序",
 } as const;
 
 function splitLines(text: string): string[] {
@@ -309,23 +309,23 @@ export function EditorDialog({
   const handleSave = async () => {
     setError(null);
     if (!apiBase.trim()) {
-      setError("请填写 API Base URL");
+      setError("請填寫 API Base URL");
       return;
     }
     const trimmedAlias = alias.trim();
     if (trimmedAlias && !/^[a-z0-9][a-z0-9-]{0,63}$/.test(trimmedAlias)) {
-      setError("转发别名只能使用小写英文、数字与连字号，且不超过 64 个字元");
+      setError("轉發別名只能使用小寫英文、數字與連字號，且不超過 64 個字元");
       return;
     }
     if (trimmedAlias === "codex") {
-      setError(`转发别名 "${trimmedAlias}" 为系统保留名称，不能使用`);
+      setError(`轉發別名 "${trimmedAlias}" 為系統保留名稱，不能使用`);
       return;
     }
 
     if (providerType !== "google") {
       const tp = testPath.trim();
       if (!tp) {
-        setError("请填写测试路径");
+        setError("請填寫測試路徑");
         return;
       }
       if (
@@ -335,30 +335,30 @@ export function EditorDialog({
         tp.includes("#") ||
         /(?:^|[\\/])\.\.(?:[\\/]|$)|%(?:25)*2e|%(?:25)*5c/i.test(tp)
       ) {
-        setError("测试路径只能填写不含查询参数或 .. 的相对路径（如 /v1/chat/completions）");
+        setError("測試路徑只能填寫不含查詢參數或 .. 的相對路徑（如 /v1/chat/completions）");
         return;
       }
     }
 
     const normKeys = normalizeKeys(keysText);
     if (!normKeys) {
-      setError("请至少填写一个 API Key");
+      setError("請至少填寫一個 API Key");
       return;
     }
     const keyLines = splitLines(normKeys);
     if (keyLines.length > 999) {
-      setError(`最多只能保存 999 个 API Key（当前 ${keyLines.length} 个）`);
+      setError(`最多隻能儲存 999 個 API Key（目前 ${keyLines.length} 個）`);
       return;
     }
 
     const normModels = normalizeModels(modelsText);
     if (!normModels) {
-      setError("请至少填写一个模型");
+      setError("請至少填寫一個模型");
       return;
     }
     const modelLines = splitLines(normModels);
     if (modelLines.length > 999) {
-      setError(`最多只能保存 999 个模型（当前 ${modelLines.length} 个）`);
+      setError(`最多隻能儲存 999 個模型（目前 ${modelLines.length} 個）`);
       return;
     }
 
@@ -368,7 +368,7 @@ export function EditorDialog({
         const parsed = JSON.parse(extraBody.trim());
         formattedExtraBody = JSON.stringify(parsed, null, 2);
       } catch {
-        setError("额外请求体不是有效的 JSON");
+        setError("額外請求體不是有效的 JSON");
         return;
       }
     }
@@ -377,7 +377,7 @@ export function EditorDialog({
       (h) => h.key.trim() && !/^[a-zA-Z0-9!#$%&'*+-.^_`|~]+$/.test(h.key.trim()),
     );
     if (invalidHeader) {
-      setError(`请求头名称不合法: ${invalidHeader.key.trim()}`);
+      setError(`請求標頭名稱不合法: ${invalidHeader.key.trim()}`);
       return;
     }
 
@@ -385,7 +385,7 @@ export function EditorDialog({
     if (maxConcurrency.trim()) {
       const num = parseInt(maxConcurrency.trim(), 10);
       if (!Number.isInteger(num) || num < 1 || num > 200) {
-        setError("最大并发必须是 1 到 200 之间的整数");
+        setError("最大併發必須是 1 到 200 之間的整數");
         return;
       }
       parsedConcurrency = num;
@@ -399,7 +399,7 @@ export function EditorDialog({
 
       if (!isAlreadyConfirmed) {
         setPendingRemovedKeys(removed);
-        setError(`即将删除 ${removed.length} 支密钥；确认后才会储存。`);
+        setError(`即將刪除 ${removed.length} 支金鑰；確認後才會儲存。`);
         return;
       }
     }
@@ -425,7 +425,7 @@ export function EditorDialog({
       setPendingRemovedKeys([]);
       onClose();
     } catch (err: any) {
-      setError(err?.message || "保存失败");
+      setError(err?.message || "儲存失敗");
     }
   };
 
@@ -476,7 +476,7 @@ export function EditorDialog({
       id="editor-overlay"
       isOpen={isOpen}
       onClose={onClose}
-      title={provider ? "编辑来源" : "新增来源"}
+      title={provider ? "編輯來源" : "新增來源"}
       footerClassName="modal-footer-stack"
       footer={
         <>
@@ -504,7 +504,7 @@ export function EditorDialog({
                 class={`btn ${pendingRemovedKeys.length > 0 ? "btn-danger-solid" : "btn-primary"}`}
                 onClick={handleSave}
               >
-                储存
+                儲存
               </button>
               <button
                 id="editor-cancel-btn"
@@ -525,12 +525,12 @@ export function EditorDialog({
       <label class="field">
         <span class="field-label">
           <span class="field-label-title">
-            接口格式<span class="field-required" aria-hidden="true">*</span>
+            介面格式<span class="field-required" aria-hidden="true">*</span>
           </span>
           <Tooltip
             content={
               <>
-                OpenAI / Anthropic 需填写「测试路径」；Google 自动补全{" "}
+                OpenAI / Anthropic 需填寫「測試路徑」；Google 自動補全{" "}
                 /v1beta/models/{`{model}`}:generateContent
               </>
             }
@@ -568,7 +568,7 @@ export function EditorDialog({
         <label class="field" id="ed-test-path-field">
           <span class="field-label">
             <span class="field-label-title">
-              测试路径<span class="field-required" aria-hidden="true">*</span>
+              測試路徑<span class="field-required" aria-hidden="true">*</span>
             </span>
           </span>
           <input
@@ -590,8 +590,8 @@ export function EditorDialog({
 
       <label class="field">
         <span class="field-label">
-          转发别名
-          <Tooltip content="小写英文、数字与连字号；留空表示不转发" />
+          轉發別名
+          <Tooltip content="小寫英文、數字與連字號；留空表示不轉發" />
         </span>
         <input
           type="text"
@@ -610,7 +610,7 @@ export function EditorDialog({
           <span class="field-label-title">
             API Keys<span class="field-required" aria-hidden="true">*</span>
           </span>
-          <Tooltip content="一行一个" />
+          <Tooltip content="一行一個" />
         </label>
         <div class="keys-toolbar">
           <div class="keys-search-wrap">
@@ -619,7 +619,7 @@ export function EditorDialog({
               id="ed-keys-search"
               class="input-text input-mono keys-search"
               placeholder="sk-..."
-              aria-label="搜索密钥"
+              aria-label="搜尋金鑰"
               spellcheck={false}
               autocomplete="off"
               value={keysSearch}
@@ -643,15 +643,15 @@ export function EditorDialog({
               <span id="ed-keys-search-count" class="keys-search-count">
                 {matches.length > 0
                   ? `${searchMatchIndex >= 0 ? searchMatchIndex + 1 : 0} / ${matches.length}`
-                  : "0 个匹配"}
+                  : "0 個匹配"}
               </span>
             )}
             <button
               id="ed-keys-search-next"
               class={`keys-search-next ${matches.length > 0 ? "is-active" : ""}`}
               type="button"
-              aria-label="下一个匹配"
-              title="下一个匹配"
+              aria-label="下一個匹配"
+              title="下一個匹配"
               disabled={matches.length === 0}
               onClick={handleSearchNext}
             >
@@ -672,7 +672,7 @@ export function EditorDialog({
             type="button"
             onClick={handleExportKeys}
           >
-            导出
+            匯出
           </button>
         </div>
         <LinedTextarea
@@ -690,7 +690,7 @@ export function EditorDialog({
               const currentRemoved = diffKeyLines(originKeysText, nextVal);
               if (currentRemoved.length === 0) {
                 setPendingRemovedKeys([]);
-                if (error && error.startsWith("即将删除")) {
+                if (error && error.startsWith("即將刪除")) {
                   setError(null);
                 }
               } else if (
@@ -698,7 +698,7 @@ export function EditorDialog({
                 !currentRemoved.every((k, i) => k === pendingRemovedKeys[i])
               ) {
                 setPendingRemovedKeys(currentRemoved);
-                setError(`即将删除 ${currentRemoved.length} 支密钥；确认后才会储存。`);
+                setError(`即將刪除 ${currentRemoved.length} 支金鑰；確認後才會儲存。`);
               }
             }
             if (typeof requestAnimationFrame === "function") {
@@ -716,7 +716,7 @@ export function EditorDialog({
           <span class="field-label-title">
             模型<span class="field-required" aria-hidden="true">*</span>
           </span>
-          <Tooltip content="一行一个或逗号分隔，保存时会自动转为一行一个" />
+          <Tooltip content="一行一個或逗號分隔，儲存時會自動轉為一行一個" />
         </span>
         <LinedTextarea
           id="ed-models"
@@ -730,8 +730,8 @@ export function EditorDialog({
 
       <label class="field">
         <span class="field-label">
-          额外请求体
-          <Tooltip content="选填，键直接覆盖请求体同名键；保存时自动格式化" />
+          額外請求體
+          <Tooltip content="選填，鍵直接覆蓋請求體同名鍵；儲存時自動格式化" />
           {extraBody.trim() && (() => {
             let valid = true;
             try {
@@ -744,7 +744,7 @@ export function EditorDialog({
                 id="ed-extra-body-status"
                 class={`json-status ${valid ? "json-status--ok" : "json-status--error"}`}
               >
-                {valid ? "有效" : "无效"}
+                {valid ? "有效" : "無效"}
               </span>
             );
           })()}
@@ -760,8 +760,8 @@ export function EditorDialog({
 
       <div class="field">
         <span class="field-label">
-          请求头
-          <Tooltip content="选填，附加的请求头" />
+          請求標頭
+          <Tooltip content="選填，附加的請求標頭" />
         </span>
         <div id="ed-headers-container" class="custom-headers-container">
           {customHeaders.map((header, idx) => (
@@ -770,7 +770,7 @@ export function EditorDialog({
                 type="text"
                 class="input-text input-mono"
                 placeholder="X-Custom-Auth"
-                aria-label="请求头名称"
+                aria-label="請求標頭名稱"
                 data-header-key=""
                 value={header.key}
                 onInput={(e) =>
@@ -785,7 +785,7 @@ export function EditorDialog({
                 type="text"
                 class="input-text input-mono"
                 placeholder="Header Value"
-                aria-label="请求头值"
+                aria-label="請求標頭值"
                 data-header-value=""
                 value={header.value}
                 onInput={(e) =>
@@ -799,8 +799,8 @@ export function EditorDialog({
               <button
                 type="button"
                 class="btn btn-danger-icon"
-                title="删除"
-                aria-label="删除此请求头"
+                title="刪除"
+                aria-label="刪除此請求標頭"
                 onClick={() => handleRemoveHeader(idx)}
               >
                 {TRASH_SVG}
@@ -814,14 +814,14 @@ export function EditorDialog({
           type="button"
           onClick={handleAddHeader}
         >
-          + 添加请求头
+          + 新增請求標頭
         </button>
       </div>
 
       <label class="field">
         <span class="field-label">
-          最大并发
-          <Tooltip content="选填，正整数，覆盖全局预设值（脚本默认: 2）" />
+          最大併發
+          <Tooltip content="選填，正整數，覆蓋全域預設值（指令碼預設: 2）" />
         </span>
         <input
           type="number"

@@ -1,8 +1,8 @@
-"""本地 Responses API 代理：ThreadingHTTPServer 監聽 127.0.0.1:<port>。
+"""本機 Responses API 代理：ThreadingHTTPServer 監聽 127.0.0.1:<port>。
 
 規劃書第 4.2 節邊界：
   - POST /v1/responses：轉發 chatgpt.com/backend-api/codex/responses，
-    stream=true 逐塊透傳 SSE；stream=false 上游強制 stream，收完抽出
+    stream=true 逐塊透通 SSE；stream=false 上游強制 stream，收完抽出
     response.completed 的完整 response 物件以 JSON 回傳。
   - GET /v1/models：靜態模型清單，讓各類 AI 客戶端連線驗證不報錯。
   - 僅監聽 127.0.0.1 並檢查 Host 標頭，免設本機驗證金鑰。
@@ -11,7 +11,7 @@ Sticky 帳號語意（與 API Key 輪詢不同）：
   - 固定用同一帳號；429／refresh_invalid 單次即禁用並切換下一支剩餘額度最高者，
     當次請求對新帳號重試（每支帳號單次請求最多嘗試一次）；
   - 其他非 429 錯誤不換號重試，僅累計連續失敗達 fail_threshold 才禁用；
-  - 401 先經雲端強制刷新後對「同一帳號」重試一次（刷新失效則視為憑證失效換號）；
+  - 401 先經雲端強制更新後對「同一帳號」重試一次（更新失效則視為憑證失效換號）；
   - key-dove 連不上屬基礎設施問題：回 502 給客戶端，不計帳號失敗次數。
 """
 
@@ -78,7 +78,7 @@ class ProxyContext:
 
 
 class ProxyHandler(BaseHTTPRequestHandler):
-    ctx: ProxyContext = None  # 由 make_server() 以子類別綁定
+    ctx: ProxyContext = None  # 由 make_server() 以子類別繫結
     protocol_version = "HTTP/1.1"
     server_version = "codex-proxy/1.0"
 
@@ -198,9 +198,9 @@ class ProxyHandler(BaseHTTPRequestHandler):
             acct = manager.begin_request(tried)
             if acct is None:
                 if last_switch and last_switch[1] == "429":
-                    status, message = 429, "所有 Codex 帐号额度已用尽"
+                    status, message = 429, "所有 Codex 帳號額度已用盡"
                 else:
-                    status, message = 503, "没有可用的 Codex 帐号（请于 key-dove 来源管理启用，或等待巡检恢复）"
+                    status, message = 503, "沒有可用的 Codex 帳號（請於 key-dove 來源管理啟用，或等待巡檢恢復）"
                 self._send_json(status, {"error": {"message": message, "type": "proxy_error"}})
                 self.ctx.reporter.submit_log({
                     "ts": now_ms(), "method": "POST", "path": "/v1/responses",
@@ -215,7 +215,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             tried.add(acct.id)
             last_label = acct.label
 
-            # 起手前確保 token 新鮮（雲端集中刷新；失效直接禁用換號）
+            # 起手前確保 token 新鮮（雲端集中更新；失效直接禁用換號）
             try:
                 manager.ensure_fresh(acct)
             except HubError as err:
@@ -224,7 +224,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     last_switch = (acct.id, "refresh_invalid")
                     continue
                 self._send_json(502, {"error": {
-                    "message": f"key-dove 无法刷新 token：{err}", "type": "proxy_error"}})
+                    "message": f"key-dove 無法更新 token：{err}", "type": "proxy_error"}})
                 return
 
             out = self._attempt_once(acct, body_bytes, want_stream, session_id=str(uuid.uuid4()))
@@ -258,7 +258,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
             return
 
     def _attempt_once(self, acct, body_bytes: bytes, want_stream: bool, session_id: str) -> dict:
-        """對單一帳號嘗試一次（401 例外：雲端強制刷新後同帳號再試一次）。"""
+        """對單一帳號嘗試一次（401 例外：雲端強制更新後同帳號再試一次）。"""
         res = None
         ttfb_ms = None
         for attempt in (0, 1):
@@ -282,7 +282,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     if err.kind == "refresh_invalid":
                         return {"action": "switch", "code": "refresh_invalid",
                                 "reason": f"refresh_invalid: {err}"}
-                    return self._responded(502, error=f"key-dove 无法刷新 token：{err}")
+                    return self._responded(502, error=f"key-dove 無法更新 token：{err}")
                 continue
             break
 
@@ -307,7 +307,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
         return self._collect_forward(conn, res, ttfb_ms)
 
     def _stream_forward(self, conn, res, ttfb_ms: float) -> dict:
-        """SSE 逐塊透傳；邊透傳邊擷取終止事件的 response 物件供日誌上報。"""
+        """SSE 逐塊透通；邊透通邊擷取終止事件的 response 物件供日誌上報。"""
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream; charset=utf-8")
         self.send_header("Cache-Control", "no-store")

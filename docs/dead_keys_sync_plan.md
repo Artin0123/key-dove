@@ -1,43 +1,43 @@
-# 失效密鑰自動對帳邏輯改造計畫（Plan B：結合來源管理雙向對帳）
+# 失效金鑰自動對帳邏輯改造計畫（Plan B：結合來源管理雙向對帳）
 
 > 最後更新：2026-08-17
 > 維護狀態：已封存（不再更新；已完成實作）
 
-**狀態：已於 2026-08-17 完成實作並合入代碼庫**（Commit: `c50da0d`）實作程式碼位於 `public/_worker.js`，後續維護與決策依據請參閱 `docs/decision-*.md`。
+**狀態：已於 2026-08-17 完成實作並合入程式碼庫**（Commit: `c50da0d`）實作程式碼位於 `public/_worker.js`，後續維護與決策依據請參閱 `docs/decision-*.md`。
 
 ## 一、背景與問題
 
 ### 1.1 現有機制
-目前在每次測試結果上傳（`POST /api/results`）時，後端會執行 `syncDeadKeysFromResults` 進行失效密鑰（`dead_keys`）的自動對帳：
+目前在每次測試結果上傳（`POST /api/results`）時，後端會執行 `syncDeadKeysFromResults` 進行失效金鑰（`dead_keys`）的自動對帳：
 - **新增**：將本次測試失敗的 Key（`invalid_records`）寫入 `dead_keys` 清單。
 - **刪除（現狀）**：只將本次測試「判定有效」的 Key（`valid_keys`）從 `dead_keys` 移除。
 
 ### 1.2 現況產生的問題
 使用者在「來源管理」中主動刪除或更換某支失效 Key 後：
 - 該 Key 不會再被送入測試，因此下次測試時它**既不會在 `valid_keys` 也不會在 `invalid_records`**。
-- 現有機制不會觸發刪除，導致該 Key 變成「幽靈失效密鑰」永久殘留在 `dead_keys` 清單中，使用者必須手動進入失效密鑰分頁勾選批量刪除。
+- 現有機制不會觸發刪除，導致該 Key 變成「幽靈失效金鑰」永久殘留在 `dead_keys` 清單中，使用者必須手動進入失效金鑰分頁勾選批次刪除。
 
 ### 1.3 為什麼不採用「單次結果覆蓋全 Host 快照」（Plan A）？
-若單純以「本次測試的 `invalid_records` 判定留存，其餘一律 drop」，在同一個 Host（例如聚合網關 `my-proxy.com`）配置了多張卡片（例如 `/v1` 與 `/anthropic`）時，排程依序上傳時會產生「後上傳的卡片將前面卡片的失效 Key 當成幽靈誤刪」的互相覆蓋問題。
+若單純以「本次測試的 `invalid_records` 判定留存，其餘一律 drop」，在同一個 Host（例如聚合閘道 `my-proxy.com`）設定了多張卡片（例如 `/v1` 與 `/anthropic`）時，排程依序上傳時會產生「後上傳的卡片將前面卡片的失效 Key 當成幽靈誤刪」的互相覆蓋問題。
 
 ### 1.4 目標架構（Plan B：結合來源管理 `app_settings`）
 將 `dead_keys` 清單的語意徹底收斂為：**「反映來源管理中目前測試依然失敗的 Key（來源為唯一標準）」**，同時具備「同 Host 多卡片相容性」：
 1. **成功恢復**：在本次測試中判定為有效（`valid_keys`）的 Key $\rightarrow$ 自動刪除。
-2. **來源已移除（幽靈清空）**：比對當前 `app_settings`，只要該 Key **已從該 Host 的所有 Provider 卡片中被移除** $\rightarrow$ 自動刪除。
+2. **來源已移除（幽靈清空）**：比對目前 `app_settings`，只要該 Key **已從該 Host 的所有 Provider 卡片中被移除** $\rightarrow$ 自動刪除。
 3. **失敗維持**：仍存在於來源管理中且未通過測試的 Key $\rightarrow$ 維持保留。
 
 ---
 
 ## 二、作用範圍與專有名詞定義（Scope & Terminology）
 
-| 項目名稱 | 範圍與定義 | 說明 |
+| 專案名稱 | 範圍與定義 | 說明 |
 |---|---|---|
-| `provider_host` | `new URL(api_base).hostname`（字串） | 失效密鑰的作用域與隔離邊界（例如 `api.openai.com`）。單次對帳僅影響該 host 下的記錄。 |
+| `provider_host` | `new URL(api_base).hostname`（字串） | 失效金鑰的作用域與隔離邊界（例如 `api.openai.com`）。單次對帳僅影響該 host 下的紀錄。 |
 | `app_settings` | KV Key: `"app_settings"`（JSON 物件） | 全域設定，包含 `providers[]`（每項有 `api_base`, `api_keys[]` 等）。 |
-| `dead_keys` | KV Key: `"dead_keys"`（JSON 陣列） | 全域單一陣列，儲存所有 Provider 的失效記錄：`[{ id, provider_host, api_key, expired_at, error_code, error_detail, created_at }, ...]`。 |
+| `dead_keys` | KV Key: `"dead_keys"`（JSON 陣列） | 全域單一陣列，儲存所有 Provider 的失效紀錄：`[{ id, provider_host, api_key, expired_at, error_code, error_detail, created_at }, ...]`。 |
 | `configured_host_keys` | `Set<string>` | 從 `app_settings.providers` 中提取所有符合該 `provider_host` 的 Provider 設定的 Key 聯集。 |
 | `recovered_keys` | `Set<string>` | 本次測試中通過檢測的 Key 清單（來自 `valid_keys`）。 |
-| `invalid_records` | 上傳 payload 中的陣列 | 本次測試中失敗的記錄陣列，每筆包含 `api_key`, `error_code`, `error_detail` 等。 |
+| `invalid_records` | 上傳 payload 中的陣列 | 本次測試中失敗的紀錄陣列，每筆包含 `api_key`, `error_code`, `error_detail` 等。 |
 
 ---
 
@@ -48,7 +48,7 @@
 當某個 Provider 呼叫 `POST /api/results` 時：
 
 1. **解析作用域**：
-   自 `api_base` 取得 `provider_host`。若 URL 解析失敗或為空，則直接返回 `{ added: 0, removed: 0 }`。
+   自 `api_base` 取得 `provider_host`。若 URL 解析失敗或為空，則直接回傳 `{ added: 0, removed: 0 }`。
 2. **平行讀取 KV**：
    同時讀取 `dead_keys` 與 `app_settings`：
    ```js
@@ -90,7 +90,7 @@
    const dropped = [];
 
    for (const r of list) {
-     // 其他 Host 的記錄完全不動
+     // 其他 Host 的紀錄完全不動
      if (!r || r.provider_host !== provider_host) {
        keep.push(r);
        continue;
@@ -109,14 +109,14 @@
    }
    ```
 5. **錯誤詳情再平衡（`rebalanceErrorDetail`）**：
-   若有記錄被刪除（`dropped.length > 0`），執行 `rebalanceErrorDetail(dropped, keep)`，將被刪除記錄所持有的 `error_detail` 轉交給同群組留存的記錄。
-6. **寫入新失敗記錄**：
-   檢查 `invalidRecords` 中的每一筆，若尚未存在於 `keep` 清單中（依 `api_key` 全域查重），則新建記錄放入清單，並套用錯誤詳情去重邏輯。
+   若有紀錄被刪除（`dropped.length > 0`），執行 `rebalanceErrorDetail(dropped, keep)`，將被刪除紀錄所持有的 `error_detail` 轉交給同群組留存的紀錄。
+6. **寫入新失敗紀錄**：
+   檢查 `invalidRecords` 中的每一筆，若尚未存在於 `keep` 清單中（依 `api_key` 全域查重），則新建紀錄放入清單，並套用錯誤詳情去重邏輯。
 7. **條件寫入 KV**：
    計算 `removed = dropped.length` 與 `added = 新增筆數`。
    **只有在 `added > 0 || removed > 0` 時才執行 `kv.put("dead_keys", ...)`**。
 8. **回傳結果統計**：
-   返回 `{ added, removed }` 給主流程。
+   回傳 `{ added, removed }` 給主流程。
 
 ---
 
@@ -135,7 +135,7 @@
 
 ### 4.4 容錯與非阻塞（Best-effort Isolation）
 - `syncDeadKeysFromResults` 在 `handlePostResults` 中被 `try/catch` 包裹。
-- 若 `app_settings` 讀取異常，安全回退（不拋出例外），不會導致 `POST /api/results` 回傳 500。
+- 若 `app_settings` 讀取異常，安全回退（不丟擲例外），不會導致 `POST /api/results` 回傳 500。
 
 ### 4.5 Python 測試端與 Observability 相容性
 - `handlePostResults` 回傳格式保持不變：`{ ok: true, fingerprint, dead_keys_added, dead_keys_removed }`。
@@ -143,5 +143,5 @@
 
 ---
 
-## 五、後續決策文件維護
+## 五、後續決策檔案維護
 實作完成並驗證通過後，將同步更新 `docs/decision-0816.md` 並重新命名為 `docs/decision-0817.md`（依據 AGENTS.md 規範）。

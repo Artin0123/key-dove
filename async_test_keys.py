@@ -10,39 +10,39 @@ from collections import defaultdict
 
 import aiohttp
 
-# ================= 配置区 =================
+# ================= 設定區 =================
 
-# ─── 1. 本地测试 Fallback 设定 (仅在未设置 PAGES_URL 环境变量时生效) ───
-# 当你在自己电脑上直接执行此脚本时，会读取以下档案与固定一个 API 端点进行测试。
-# 如果是透过 GitHub Actions 触发 (设定了 PAGES_URL)，以下 6 行设定将「被完全忽略」，
-# 程式会自动去远端抓取你在 UI 上设定的所有服务商 (Providers) 并逐一进行测试。
+# ─── 1. 本機測試 Fallback 設定 (僅在未設定 PAGES_URL 環境變數時生效) ───
+# 當你在自己電腦上直接執行此指令碼時，會讀取以下檔案與固定一個 API 端點進行測試。
+# 如果是透過 GitHub Actions 觸發 (設定了 PAGES_URL)，以下 6 行設定將「被完全忽略」，
+# 程式會自動去遠端抓取你在 UI 上設定的所有供應商 (Providers) 並逐一進行測試。
 INPUT_FILE_PATH = r"valid_keys\keys.txt"
 MODELS_FILE_PATH = "models.txt"
 OUTPUT_JSON_PATH = "async_test_results.json"
 CHECKPOINT_PATH = "checkpoint.json"
 API_BASE = "https://dashscope.aliyuncs.com/compatible-mode"
 PROVIDER_TYPE = "openai"  # 支援: 'openai', 'google', 'anthropic'
-EXTRA_BODY_JSON = ""  # 选填，JSON 字符串，会合并覆盖请求体，例：'{"temperature": 0.7}'
-CUSTOM_HEADERS = []  # 选填，例：[{"key": "HTTP-Referer", "value": "https://example.com"}]
+EXTRA_BODY_JSON = ""  # 選填，JSON 字串，會合並覆蓋請求體，例：'{"temperature": 0.7}'
+CUSTOM_HEADERS = []  # 選填，例：[{"key": "HTTP-Referer", "value": "https://example.com"}]
 TEST_PATH = "/v1/chat/completions"  # openai/anthropic 必填，例："/v1/chat/completions" 或 "/v1/messages"
 
-# ─── 2. 全局执行参数 (云端端与本地端皆会套用) ───
-# 这些参数无论在本地运行还是云端运行都会生效，用来控制程式的运作效能与测试基准。
+# ─── 2. 全域執行參數 (雲端與本機端皆會套用) ───
+# 這些參數無論在本機執行還是雲端執行都會生效，用來控制程式的運作效能與測試基準。
 MAX_CONCURRENCY = 2
 TOTAL_TIMEOUT = 20.0
 PROMPT = "What is 17 multiplied by 19? Think step by step."
-# 生成上限（token）。调大会让话多的模型一直生成到 TOTAL_TIMEOUT 为止，
-# 反而把本来会被截断收尾的模型判成逾时。
+# 產生上限（token）。調大會讓話多的模型一直產生到 TOTAL_TIMEOUT 為止，
+# 反而把本來會被截斷收尾的模型判成逾時。
 MAX_OUTPUT_TOKENS = 512
-# 样本字元上限（content 与 thinking 各自计算）。这是给「吃不到 token 上限」的
-# 情况用的安全网：代理商忽略不认得的参数、或推理 token 不计入上限时，
-# 上面那个 512 形同虚设，只剩这里挡得住。超长就掐头留尾。
+# 樣本字元上限（content 與 thinking 各自計算）。這是給「吃不到 token 上限」的
+# 情況用的安全網：代理商忽略不認得的參數、或推理 token 不計入上限時，
+# 上面那個 512 形同虛設，只剩這裡擋得住。超長就掐頭留尾。
 SAMPLE_MAX_LEN = 2048
-# 服务商只有一支 Key 时，同一个 (Key, Model) 会连跑两轮；两轮之间的间隔秒数，
-# 用来避免连续打同一支 Key 被判成限流。
+# 供應商只有一支 Key 時，同一個 (Key, Model) 會連跑兩輪；兩輪之間的間隔秒數，
+# 用來避免連續打同一支 Key 被判成限流。
 SINGLE_KEY_RERUN_DELAY = 2.0
 
-# ─── 3. 云端集成 (由 GitHub Actions 通过环境变量注入，本地开发请留空) ───
+# ─── 3. 雲端整合 (由 GitHub Actions 通過環境變數注入，本機開發請留空) ───
 PAGES_URL = os.environ.get("PAGES_URL", "").strip().rstrip("/")
 ADMIN_TOKEN = os.environ.get("ADMIN_PASSWORD", "").strip()
 
@@ -50,7 +50,7 @@ ADMIN_TOKEN = os.environ.get("ADMIN_PASSWORD", "").strip()
 
 
 def _pages_request(method: str, path: str, body=None):
-    """轻量同步 HTTP 助手，仅用于脚本首尾的 Pages API 调用。"""
+    """輕量同步 HTTP 助手，僅用於指令碼首尾的 Pages API 呼叫。"""
     url = f"{PAGES_URL}{path}"
     data = json.dumps(body).encode() if body is not None else None
     headers = {
@@ -63,8 +63,12 @@ def _pages_request(method: str, path: str, body=None):
         with urllib.request.urlopen(req, timeout=20) as resp:
             return json.loads(resp.read().decode())
     except urllib.error.HTTPError as e:
+        try:
+            detail = e.read().decode()[:300]
+        finally:
+            e.close()
         raise RuntimeError(
-            f"Pages API {method} {path} -> HTTP {e.code}: {e.read().decode()[:300]}"
+            f"Pages API {method} {path} -> HTTP {e.code}: {detail}"
         ) from e
 
 
@@ -73,10 +77,10 @@ REASON_MAX_LEN = 200
 
 
 def parse_error_body(body):
-    """解析供应商回传的错误 response body，只提取 message 或兜底 raw。
+    """解析供應商回傳的錯誤 response body，只提取 message 或兜底 raw。
 
-    覆盖 OpenAI / Gemini / Anthropic / 各类代理商格式；非 JSON（如 HTML 错误页）
-    或无 message 时 fallback 存原始文字，确保永远能显示供应商的真实说法。
+    覆蓋 OpenAI / Gemini / Anthropic / 各類代理商格式；非 JSON（如 HTML 錯誤頁）
+    或無 message 時 fallback 存原始文字，確保永遠能顯示供應商的真實說法。
     """
     if not body:
         return {}
@@ -88,31 +92,31 @@ def parse_error_body(body):
     if not isinstance(data, dict):
         return {"raw": body[:ERROR_BODY_MAX_LEN]}
 
-    # OpenAI/Anthropic 包在 error 里，其他供应商可能直接摊在顶层
+    # OpenAI/Anthropic 包在 error 裡，其他供應商可能直接攤在頂層
     error_obj = data.get("error")
     if not isinstance(error_obj, dict):
         error_obj = data
     for key in ("message", "msg"):
         val = error_obj.get(key)
         if val is not None and not isinstance(val, (dict, list)) and str(val).strip():
-            # 逐栏截断：body 本身不设限，但单一栏位不让它无限膨胀 KV
+            # 逐欄截斷：body 本身不設限，但單一欄位不讓它無限膨脹 KV
             return {"message": str(val)[:ERROR_BODY_MAX_LEN]}
 
     return {"raw": body[:ERROR_BODY_MAX_LEN]}
 
 
-# 讯息里会逐次请求变动的片段：ASCII 括号附注（如 (request_id: uuid)）与 ASCII 数字。
-# 明确使用 [0-9]+ 而非 \d，避免把全形数字一并正则化；此函式为写入期分组的唯一规则来源。
+# 訊息裡會逐次請求變動的片段：ASCII 括號附註（如 (request_id: uuid)）與 ASCII 數字。
+# 明確使用 [0-9]+ 而非 \d，避免把全形數字一併正則化；此函式為寫入期分組的唯一規則來源。
 _PARENS_RE = re.compile(r"\([^()]*\)")
 _DIGITS_RE = re.compile(r"[0-9]+")
 
 
 def normalize_message(msg):
-    """忽略括号附注与数字，用来判断两笔错误是不是「同一种原因」。
+    """忽略括號附註與數字，用來判斷兩筆錯誤是不是「同一種原因」。
 
-    供应商常在括号内附带 request_id / trace_id（例："Insufficient Balance (request_id: ...)"），
-    去掉括号片段并把数字换为 <n> 后即可自然归为同一组；若整条讯息全在括号内则保留原文，
-    避免不同原因同时变空而误合并。
+    供應商常在括號內附帶 request_id / trace_id（例："Insufficient Balance (request_id: ...)"），
+    去掉括號片段並把數字換為 <n> 後即可自然歸為同一組；若整條訊息全在括號內則保留原文，
+    避免不同原因同時變空而誤合併。
     """
     s = str(msg or "").lower()
     stripped = s
@@ -131,12 +135,12 @@ CLIP_MARK = "…（已省略"
 
 
 def clip_sample(text):
-    """样本超长时掐头留尾，各留一半。
+    """樣本超長時掐頭留尾，各留一半。
 
-    推理模型常常想很久、结论落在最后一句，只取前段会把「= 323」切掉，
-    看起来像没答完。注意：answer_verified 必须在截断前用完整文字判定。
+    推理模型常常想很久、結論落在最後一句，只取前段會把「= 323」切掉，
+    看起來像沒答完。注意：answer_verified 必須在截斷前用完整文字判定。
 
-    可重复套用：截过的字串带标记，会原样返回，不会叠上第二层省略。
+    可重複套用：截過的字串帶標記，會原樣回傳，不會疊上第二層省略。
     """
     s = text or ""
     if len(s) <= SAMPLE_MAX_LEN or CLIP_MARK in s:
@@ -147,13 +151,13 @@ def clip_sample(text):
 
 
 def pick_error_message(detail):
-    """从 parse_error_body 的结果取一句可读讯息；取不到回 None。"""
+    """從 parse_error_body 的結果取一句可讀訊息；取不到回 None。"""
     if not detail:
         return None
     for key in ("message", "msg", "raw"):
         val = detail.get(key)
         if val and str(val).strip():
-            # 压平换行/多空白，避免分组标题破版
+            # 壓平換行/多空白，避免分組標題破版
             return " ".join(str(val).split())[:REASON_MAX_LEN]
     return None
 
@@ -229,13 +233,13 @@ def sanitize_custom_headers(raw, origin=""):
     out = []
     for item in raw:
         if not isinstance(item, dict):
-            print(f"[警告] {prefix}忽略无法解析的请求头条目")
+            print(f"[警告] {prefix}忽略無法解析的請求標頭條目")
             continue
         key = str(item.get("key") or "").strip()
         if not key:
             continue
         if not _HEADER_NAME_RE.match(key):
-            print(f"[警告] {prefix}忽略非法请求头名称: {key!r}")
+            print(f"[警告] {prefix}忽略非法請求標頭名稱: {key!r}")
             continue
         value = item.get("value")
         if value is None:
@@ -363,7 +367,7 @@ async def test_single_request(
                                 continue
                             text = p.get("text") or ""
                             # `thought: true` 才代表此 part 是思考文字；
-                            # `thoughtSignature` 只是「有思考过」的凭证，text 仍是正文
+                            # `thoughtSignature` 只是「有思考過」的憑證，text 仍是正文
                             is_thought = bool(p.get("thought"))
                             if p.get("thoughtSignature"):
                                 has_thinking = True
@@ -394,7 +398,7 @@ async def test_single_request(
                 pass
 
             total_t = time.perf_counter() - start_t
-            # 2xx 且取得正文或思考（含截断）才视为成功
+            # 2xx 且取得正文或思考（含截斷）才視為成功
             success = has_content or has_thinking
             return (
                 success,
@@ -424,8 +428,8 @@ async def benchmark_model(
     custom_headers=None,
     test_path="",
 ):
-    # 在发起请求前，再次检查当前 Key 是否已断状态
-    # 应对并发情况：可能有 worker 已处理断点，此协程才刚被调度执行
+    # 在發起請求前，再次檢查目前 Key 是否已斷狀態
+    # 應對併發情況：可能有 worker 已處理斷點，此協程才剛被排程執行
     if dead_keys is not None and key in dead_keys:
         return False, -1, "Key already dead (skipped)", None, False, False, "", ""
 
@@ -476,22 +480,22 @@ async def run_provider(
     concurrency = max_concurrency if max_concurrency is not None else MAX_CONCURRENCY
     global_start_time = time.perf_counter()
     print(f"\n{'=' * 50}")
-    print(f"▶ 开始测试服务商: {provider_type} | {api_base}")
-    print(f"▶ 载入 {len(keys)} 个 Key，{len(models)} 个模型，并发: {concurrency}")
+    print(f"▶ 開始測試供應商: {provider_type} | {api_base}")
+    print(f"▶ 載入 {len(keys)} 個 Key，{len(models)} 個模型，併發: {concurrency}")
     print(f"{'=' * 50}\n")
 
-    # 只有一支 Key 时没有交叉验证的余地（没有别的 Key 能证明模型健康），
-    # 所以同一个 (Key, Model) 连跑两轮，用第二轮的样本区分「模型真的不通」与「单次抖动」。
+    # 只有一支 Key 時沒有交叉驗證的餘地（沒有別的 Key 能證明模型健康），
+    # 所以同一個 (Key, Model) 連跑兩輪，用第二輪的樣本區分「模型真的不通」與「單次抖動」。
     runs_per_pair = 2 if len(keys) == 1 else 1
     if runs_per_pair > 1:
         print(
-            f"▶ 仅有 1 支 Key，每个模型将连跑 {runs_per_pair} 轮"
-            f"（每轮之间间隔 {SINGLE_KEY_RERUN_DELAY} 秒）\n"
+            f"▶ 僅有 1 支 Key，每個模型將連跑 {runs_per_pair} 輪"
+            f"（每輪之間間隔 {SINGLE_KEY_RERUN_DELAY} 秒）\n"
         )
 
     dead_keys = set()
-    model_timeout_stats = defaultdict(int)  # 各模型超时/限流次数
-    model_test_counts = defaultdict(int)  # 各模型实际发出请求次数（用于计算超时率）
+    model_timeout_stats = defaultdict(int)  # 各模型逾時/限流次數
+    model_test_counts = defaultdict(int)  # 各模型實際發出請求次數（用於計算逾時率）
 
     # Load Checkpoint (only exists if a previous local run was interrupted with Ctrl+C)
     results = {}
@@ -523,7 +527,7 @@ async def run_provider(
                             or (k in dead_keys and item.get("status") == 401)
                         ]
                     print(
-                        f"已恢复本地中断进度: {len(completed_pairs)} 个成功测试项，{len(dead_keys)} 个 401 死 Key"
+                        f"已恢復本機中斷進度: {len(completed_pairs)} 個成功測試項，{len(dead_keys)} 個 401 死 Key"
                     )
         except Exception:
             pass
@@ -558,9 +562,9 @@ async def run_provider(
                         break
                     await asyncio.sleep(SINGLE_KEY_RERUN_DELAY)
 
-                round_note = f" (第 {run_idx}/{runs_per_pair} 轮)" if runs_per_pair > 1 else ""
+                round_note = f" (第 {run_idx}/{runs_per_pair} 輪)" if runs_per_pair > 1 else ""
                 print(
-                    f"[{processed_count}/{total_in_queue}] 测试 {masked} -> {model}{round_note}",
+                    f"[{processed_count}/{total_in_queue}] 測試 {masked} -> {model}{round_note}",
                     flush=True,
                 )
 
@@ -585,7 +589,7 @@ async def run_provider(
                     test_path=test_path,
                 )
 
-                # 熔断二次拦截：benchmark_model 入口检测到已死 Key，直接跳过，不写 results
+                # 熔斷二次攔截：benchmark_model 入口檢測到已死 Key，直接跳過，不寫 results
                 if status == -1:
                     break
 
@@ -597,22 +601,22 @@ async def run_provider(
                     "success": success,
                     "status": status,
                     "error": err[:100],
-                    # 在这里解析而非事后解析截断字串：大于 512 字元的 JSON body 一旦被切断
-                    # 就不再是合法 JSON，只能退回 raw，反而拿不到供应商的 message
+                    # 在這裡解析而非事後解析截斷字串：大於 512 字元的 JSON body 一旦被切斷
+                    # 就不再是合法 JSON，只能退回 raw，反而拿不到供應商的 message
                     "error_detail": parse_error_body(err) if err else None,
                     "avg_total": total,
                     "has_thinking": has_thinking,
                     "has_content": has_content,
-                    # 先用完整文字判定答案，再截断样本：顺序反过来会把长回应误判成没答对
+                    # 先用完整文字判定答案，再截斷樣本：順序反過來會把長回應誤判成沒答對
                     "answer_verified": "323" in (sample_content + sample_thinking),
                     "sample_content": clip_sample(sample_content),
                     "sample_thinking": clip_sample(sample_thinking),
                 }
                 results[key].append(record)
 
-                # Circuit Breaker：仅在明确收到 401 时熔断跳过该 Key 其余模型
+                # Circuit Breaker：僅在明確收到 401 時熔斷跳過該 Key 其餘模型
                 if status == 401:
-                    print(f"[熔断] {masked} 触发 HTTP 401，判定为死 Key。")
+                    print(f"[熔斷] {masked} 觸發 HTTP 401，判定為死 Key。")
                     dead_keys.add(key)
 
                 model_test_counts[model] += 1
@@ -642,16 +646,16 @@ async def run_provider(
                 json.dump(ckpt_data, f, ensure_ascii=False)
             raise
 
-    print("\n--- 并发测试结束，开始交叉验证(Cross-Key Validation) ---")
+    print("\n--- 併發測試結束，開始交叉驗證(Cross-Key Validation) ---")
 
     # Post Processing
     proven_working_models = set()
     model_perf = defaultdict(
         lambda: {
             "total": [],
-            "thinking_count": 0,  # 有思考的成功请求数
-            "answer_verified": False,  # 任意一次成功回应中含有 323
-            "sample": None,  # 第一次成功时的样本（只存一次）
+            "thinking_count": 0,  # 有思考的成功請求數
+            "answer_verified": False,  # 任意一次成功回應中含有 323
+            "sample": None,  # 第一次成功時的樣本（只存一次）
         }
     )
     valid_keys = []
@@ -697,7 +701,7 @@ async def run_provider(
                             r.get("error_body") or r.get("error") or ""
                         )
                 if status == 401:
-                    hard_failure_reason = "空响应"
+                    hard_failure_reason = "空回應"
                     hard_failure_status = status
 
         if key_all_failed:
@@ -711,9 +715,9 @@ async def run_provider(
                 own_reason = hard_failure_reason
                 error_code = hard_failure_status
             elif any(r["model"] in proven_working_models for r in records):
-                own_reason = "全盘软失效"
+                own_reason = "全盤軟失效"
             else:
-                own_reason = "全部模型无响应"
+                own_reason = "全部模型無回應"
 
             dedup_key = (error_code, normalize_message(own_reason))
             group = invalid_groups_map.get(dedup_key)
@@ -733,7 +737,7 @@ async def run_provider(
         else:
             valid_keys.append(k)
 
-    # 模型维度汇总：proven 模型 + 有超时记录的模型都纳入
+    # 模型維度彙總：proven 模型 + 有逾時紀錄的模型都納入
     all_perf_models = proven_working_models | set(model_timeout_stats.keys())
     model_stats = {}
     for m in sorted(all_perf_models):
@@ -759,7 +763,7 @@ async def run_provider(
             "sample": perf["sample"],
         }
 
-    # 无效模型 = 全部模型 - proven
+    # 無效模型 = 全部模型 - proven
     failed_models = sorted(set(models) - proven_working_models)
 
     final_report = {
@@ -778,20 +782,20 @@ async def run_provider(
     global_end_time = time.perf_counter()
     total_elapsed_seconds = round(global_end_time - global_start_time, 2)
     print(
-        f"\n处理完成！耗时 {total_elapsed_seconds} 秒。最终报表已保存至: {OUTPUT_JSON_PATH}"
+        f"\n處理完成！耗時 {total_elapsed_seconds} 秒。最終報表已儲存至: {OUTPUT_JSON_PATH}"
     )
 
-    # 上传到 Pages（GHA 模式）
+    # 上傳到 Pages（GHA 模式）
     if PAGES_URL and ADMIN_TOKEN:
-        print(f"[Pages] 上传结果到 {PAGES_URL}/api/results ...")
+        print(f"[Pages] 上傳結果到 {PAGES_URL}/api/results ...")
         try:
             _pages_request("POST", "/api/results", final_report)
-            print("[Pages] 上传成功。")
+            print("[Pages] 上傳成功。")
         except Exception as e:
-            print(f"[Pages] 上传失败（本地文件仍保留）: {e}")
+            print(f"[Pages] 上傳失敗（本機檔案仍保留）: {e}")
 
-    # 清理: 仅当本地断点档属于当前服务商（或无法解析）时才自动删除，
-    # 避免多服务商重跑时前面的服务商误删后面尚待续跑的断点档。
+    # 清理: 僅當本機斷點檔屬於目前供應商（或無法解析）時才自動刪除，
+    # 避免多供應商重跑時前面的供應商誤刪後面尚待續跑的斷點檔。
     if os.path.exists(CHECKPOINT_PATH):
         should_remove = True
         try:
@@ -811,28 +815,28 @@ async def run_provider(
         if should_remove:
             try:
                 os.remove(CHECKPOINT_PATH)
-                print(f"已自动清理临时存档档: {CHECKPOINT_PATH}")
+                print(f"已自動清理臨時存檔檔: {CHECKPOINT_PATH}")
             except Exception as e:
-                print(f"[警告] 无法删除临时存档档: {e}")
+                print(f"[警告] 無法刪除臨時存檔檔: {e}")
 
 
 async def main():
     providers_to_run = []
 
     if PAGES_URL and ADMIN_TOKEN:
-        print(f"[Pages] 从 {PAGES_URL}/api/settings 读取设定...")
+        print(f"[Pages] 從 {PAGES_URL}/api/settings 讀取設定...")
         try:
             resp = _pages_request("GET", "/api/settings")
             settings = resp.get("settings") or {}
             providers = settings.get("providers", [])
             if not providers:
-                return print("[错误] 远端设定中没有任何服务商 (Providers)。")
+                return print("[錯誤] 遠端設定中沒有任何供應商 (Providers)。")
 
             for p in providers:
-                # 严格检查 enabled 字段
+                # 嚴格檢查 enabled 欄位
                 if not p.get("enabled", True):
                     print(
-                        f"\n[跳过] 服务商 {p['provider_type']} | {p['api_base']} (已设定为停用)"
+                        f"\n[跳過] 供應商 {p['provider_type']} | {p['api_base']} (已設定為停用)"
                     )
                     continue
 
@@ -844,7 +848,7 @@ async def main():
                 m_list = [m.strip() for m in re.split(r"[,\r\n]+", rm) if m.strip()]
 
                 if not k_list or not m_list:
-                    print(f"\n[跳过] 服务商 {pt} | {ab} (缺少 Key 或 Model)")
+                    print(f"\n[跳過] 供應商 {pt} | {ab} (缺少 Key 或 Model)")
                     continue
 
                 eb_raw = p.get("extra_body", "").strip()
@@ -854,7 +858,7 @@ async def main():
                         extra_body = json.loads(eb_raw)
                     except json.JSONDecodeError:
                         print(
-                            f"[警告] 服务商 {pt} | {ab} 的 extra_body 不是有效 JSON，已忽略"
+                            f"[警告] 供應商 {pt} | {ab} 的 extra_body 不是有效 JSON，已忽略"
                         )
                 mc = p.get("max_concurrency")
                 if mc is not None:
@@ -865,36 +869,36 @@ async def main():
                     except (TypeError, ValueError):
                         mc = None
                 custom_headers = sanitize_custom_headers(
-                    p.get("custom_headers"), origin=f"服务商 {pt} | {ab}"
+                    p.get("custom_headers"), origin=f"供應商 {pt} | {ab}"
                 )
                 tp = (p.get("test_path") or "").strip()
                 if pt != "google" and not tp:
-                    print(f"\n[跳过] 服务商 {pt} | {ab} (缺少 test_path)")
+                    print(f"\n[跳過] 供應商 {pt} | {ab} (缺少 test_path)")
                     continue
                 providers_to_run.append(
                     (ab, pt, k_list, m_list, extra_body, mc, custom_headers, tp)
                 )
 
         except Exception as e:
-            return print(f"[错误] 无法从 Pages 读取设定: {e}")
+            return print(f"[錯誤] 無法從 Pages 讀取設定: {e}")
     else:
-        # 本地文件 fallback
+        # 本機檔案 fallback
         if not os.path.exists(INPUT_FILE_PATH) or not os.path.exists(MODELS_FILE_PATH):
-            return print(f"[错误] 本地 fallback 找不到 keys.txt 或 models.txt")
+            return print(f"[錯誤] 本機 fallback 找不到 keys.txt 或 models.txt")
         with open(INPUT_FILE_PATH, "r", encoding="utf-8") as f:
             keys = [line.strip() for line in f if line.strip()]
         with open(MODELS_FILE_PATH, "r", encoding="utf-8") as f:
             models = [m.strip() for m in re.split(r"[,\r\n]+", f.read()) if m.strip()]
 
         if not keys or not models:
-            return print("[错误] 本地 fallback 缺少 Key 或 Model。")
+            return print("[錯誤] 本機 fallback 缺少 Key 或 Model。")
 
         local_extra = {}
         if EXTRA_BODY_JSON.strip():
             try:
                 local_extra = json.loads(EXTRA_BODY_JSON)
             except json.JSONDecodeError:
-                return print("[错误] EXTRA_BODY_JSON 不是有效的 JSON，请检查配置")
+                return print("[錯誤] EXTRA_BODY_JSON 不是有效的 JSON，請檢查設定")
         providers_to_run.append(
             (
                 API_BASE,
@@ -909,16 +913,16 @@ async def main():
         )
 
     if not providers_to_run:
-        return print("\n[结束] 没有需要执行的服务商。")
+        return print("\n[結束] 沒有需要執行的供應商。")
 
-    print(f"\n总共将执行 {len(providers_to_run)} 个服务商测试。")
+    print(f"\n總共將執行 {len(providers_to_run)} 個供應商測試。")
 
     if PAGES_URL and ADMIN_TOKEN:
         try:
             _pages_request("POST", "/api/run-status")
-            print("[Pages] 已标记全局执行状态: 执行中")
+            print("[Pages] 已標記全域執行狀態: 執行中")
         except Exception as e:
-            print(f"[Pages] 标记执行状态失败（不中断测试）: {e}")
+            print(f"[Pages] 標記執行狀態失敗（不中斷測試）: {e}")
 
     try:
         for ab, pt, k_list, m_list, extra_body, mc, custom_headers, tp in providers_to_run:
@@ -933,15 +937,15 @@ async def main():
                 test_path=tp,
             )
 
-        print(f"\n{'=' * 50}\n全部服务商测试执行完毕！\n{'=' * 50}")
+        print(f"\n{'=' * 50}\n全部供應商測試執行完畢！\n{'=' * 50}")
     finally:
         if PAGES_URL and ADMIN_TOKEN:
             try:
                 _pages_request("DELETE", "/api/run-status")
-                print("[Pages] 已清除全局执行状态")
+                print("[Pages] 已清除全域執行狀態")
             except Exception as e:
                 print(
-                    f"[Pages] 清除执行状态失败（将由 GHA if: always() 与 90 分钟过期兜底）: {e}"
+                    f"[Pages] 清除執行狀態失敗（將由 GHA if: always() 與 90 分鐘過期兜底）: {e}"
                 )
 
 
@@ -951,4 +955,4 @@ if __name__ == "__main__":
     try:
         asyncio.run(main())
     except KeyboardInterrupt:
-        print("\n手动中断，当前进度已保存在 checkpoint.json 中。")
+        print("\n手動中斷，目前進度已儲存在 checkpoint.json 中。")

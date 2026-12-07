@@ -456,7 +456,7 @@
 }
 
 /* Below 640px the band cannot hold the box and both buttons — it comes up a few
-   pixels short and pushes 导出 onto a row of its own, which reads as a mistake.
+   pixels short and pushes 匯出 onto a row of its own, which reads as a mistake.
    Giving the box the whole row instead makes the wrap deliberate: the box, then
    the two buttons side by side. */
 @media (max-width: 640px) {

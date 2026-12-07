@@ -3,59 +3,59 @@
 > 最後更新：2026-08-13
 > 維護狀態：已封存（不再更新）
 
-**此文件已停止维护，不再是权威规范。** 描述的是失效密钥功能加入之前的系统状态，已知落后于代码的部分：第 3 节缺 KV key `dead_keys`、第 7 节缺 4 个 `/api/dead-keys` 端点、第 9 节缺「失效密钥」分页。以代码为准。
+**此檔案已停止維護，不再是權威規範。** 描述的是失效金鑰功能加入之前的系統狀態，已知落後於程式碼的部分：第 3 節缺 KV key `dead_keys`、第 7 節缺 4 個 `/api/dead-keys` 端點、第 9 節缺「失效金鑰」分頁。以程式碼為準。
 
-描述架构、数据模型、API 契约、KV 设计、脚本行为、前端交互和部署流程。
+描述架構、資料模型、API 契約、KV 設計、指令碼行為、前端互動和部署流程。
 
 ---
 
-## 1. 总体架构
+## 1. 總體架構
 
 ```
-[GitHub Actions]  (定时 / 手动触发)
+[GitHub Actions]  (定時 / 手動觸發)
   │
-  ├─ 1. GET  /api/settings          ← 从 KV 读取所有 providers 设定
-  ├─ 2. 逐 provider 计算 fingerprint，跑 async_test_keys.py 核心逻辑
-  ├─ 3. POST /api/results           ← 每个 provider 单独上传结果（覆盖旧值）
-  └─ 4. POST Discord Webhook        ← 可选，webhook URL 从 settings 读取
+  ├─ 1. GET  /api/settings          ← 從 KV 讀取所有 providers 設定
+  ├─ 2. 逐 provider 計算 fingerprint，跑 async_test_keys.py 核心邏輯
+  ├─ 3. POST /api/results           ← 每個 provider 單獨上傳結果（覆蓋舊值）
+  └─ 4. POST Discord Webhook        ← 可選，webhook URL 從 settings 讀取
 
 [Cloudflare Pages]  (_worker.js)
-  ├─ GET  /api/settings                   ← 读 KV app_settings，需认证
-  ├─ POST /api/settings                   ← 写 KV app_settings，需认证
-  ├─ GET    /api/results?fp={fingerprint}   ← 读 results:{fp}，公开
-  ├─ POST   /api/results                    ← 写 results:{fp}，需认证；同时自动删除对应 checkpoint
-  ├─ GET    /api/checkpoint?fp={fp}         ← 读 checkpoint:{fp}，需认证
-  ├─ POST   /api/checkpoint                 ← 写 checkpoint:{fp}，需认证
-  ├─ DELETE /api/checkpoint?fp={fp}         ← 删 checkpoint:{fp}，需认证
-  └─ /*                                     ← 静态前端
+  ├─ GET  /api/settings                   ← 讀 KV app_settings，需認證
+  ├─ POST /api/settings                   ← 寫 KV app_settings，需認證
+  ├─ GET    /api/results?fp={fingerprint}   ← 讀 results:{fp}，公開
+  ├─ POST   /api/results                    ← 寫 results:{fp}，需認證；同時自動刪除對應 checkpoint
+  ├─ GET    /api/checkpoint?fp={fp}         ← 讀 checkpoint:{fp}，需認證
+  ├─ POST   /api/checkpoint                 ← 寫 checkpoint:{fp}，需認證
+  ├─ DELETE /api/checkpoint?fp={fp}         ← 刪 checkpoint:{fp}，需認證
+  └─ /*                                     ← 靜態前端
 
 [前端]  (index.html / app.js)
-  ├─ 来源管理 Tab（首页）
-  │   └─ 各 provider 卡片（新增 / 编辑 / 删除）
-  └─ 测试结果 Tab
-      └─ 各 provider 折叠区块
-          ├─ Checkpoint 进度摘要（若正在执行中）
-          ├─ 有效 Key（复制）
-          ├─ 有效模型（复制）
-          ├─ 模型性能列表
-          ├─ 无效 Key（按死因分组折叠）
+  ├─ 來源管理 Tab（首頁）
+  │   └─ 各 provider 卡片（新增 / 編輯 / 刪除）
+  └─ 測試結果 Tab
+      └─ 各 provider 摺疊區塊
+          ├─ Checkpoint 進度摘要（若正在執行中）
+          ├─ 有效 Key（複製）
+          ├─ 有效模型（複製）
+          ├─ 模型效能列表
+          ├─ 無效 Key（按死因分組摺疊）
           └─ 失效模型列表
 ```
 
 ---
 
-## 2. 多 Provider 设计
+## 2. 多 Provider 設計
 
-### 2.1 什么是 Provider
+### 2.1 什麼是 Provider
 
-一个 Provider 代表**一个 API 服务商节点**，由以下两个字段唯一确定：
+一個 Provider 代表**一個 API 供應商節點**，由以下兩個欄位唯一確定：
 
 - `provider_type`：`openai` | `ollama` | `gemini` | `anthropic`
 - `api_base`：API 根地址（如 `https://api.openai.com/v1`）
 
-> 旧系统的 `mode`（thinking / vision）字段已移除，视觉模式不再支援。
+> 舊系統的 `mode`（thinking / vision）欄位已移除，視覺模式不再支援。
 
-### 2.2 Provider 数据结构
+### 2.2 Provider 資料結構
 
 ```json
 {
@@ -69,17 +69,17 @@
 }
 ```
 
-| 字段 | 类型 | 说明 |
+| 欄位 | 型別 | 說明 |
 |---|---|---|
-| `enabled` | boolean | 是否启用测试（`true` 或 `false`），设为 `false` 时脚本直接跳过 |
+| `enabled` | boolean | 是否啟用測試（`true` 或 `false`），設為 `false` 時指令碼直接跳過 |
 | `provider_type` | string | `openai` / `ollama` / `gemini` / `anthropic` |
-| `api_base` | string | API 根地址，trailing slash 会被 trim。测试脚本会自动根据类型补齐后缀路由（如 `/chat/completions` 等）。 |
-| `keys` | string | 多个 API Key，**换行分隔**，原始字符串存储，由脚本 `splitlines()` 拆分 |
-| `models` | string | 多个模型名，**逗号分隔**，原始字符串存储，由脚本 `split(",")` 拆分 |
-| `extra_body` | string | 选填，JSON 字符串（原样存储）。测试时 `json.loads` 后合并覆盖请求体同名键，用于传递特定参数（如 `{"enable_thinking": true}`）。留空字符串代表不注入。 |
-| `max_concurrency` | int \| null | 选填，正整数，覆盖全局 `MAX_CONCURRENCY` 默认值（`2`）。为 `null` 时使用全局值。 |
+| `api_base` | string | API 根地址，trailing slash 會被 trim。測試指令碼會自動根據型別補齊字尾路由（如 `/chat/completions` 等）。 |
+| `keys` | string | 多個 API Key，**換行分隔**，原始字串儲存，由指令碼 `splitlines()` 拆分 |
+| `models` | string | 多個模型名，**逗號分隔**，原始字串儲存，由指令碼 `split(",")` 拆分 |
+| `extra_body` | string | 選填，JSON 字串（原樣儲存）。測試時 `json.loads` 後合併覆蓋請求體同名鍵，用於傳遞特定參數（如 `{"enable_thinking": true}`）。留空字串代表不注入。 |
+| `max_concurrency` | int \| null | 選填，正整數，覆蓋全域 `MAX_CONCURRENCY` 預設值（`2`）。為 `null` 時使用全域值。 |
 
-`keys` 和 `models` 均以字符串原样存储。前端按下保存时会执行 `normalize`（移除 API Key 的多余空行与前后空白、合并或移除 Models 间多余的逗号与空白），再存入后端，解析核心逻辑由脚本处理。
+`keys` 和 `models` 均以字串原樣儲存。前端按下儲存時會執行 `normalize`（移除 API Key 的多餘空行與前後空白、合併或移除 Models 間多餘的逗號與空白），再存入後端，解析核心邏輯由指令碼處理。
 
 ### 2.3 Provider Fingerprint
 
@@ -87,27 +87,27 @@
 fingerprint = SHA-256( JSON.stringify({ api_base, provider_type })  // key 按字母排序
 ```
 
-**只依赖 `provider_type` + `api_base`**，不含 `keys` / `models`，确保 keys 或 models 变动不会产生新 fingerprint，旧结果仍可被正确覆盖。
+**只依賴 `provider_type` + `api_base`**，不含 `keys` / `models`，確保 keys 或 models 變動不會產生新 fingerprint，舊結果仍可被正確覆蓋。
 
-Fingerprint 是系统内部路由用的标识符，**不在任何 JSON 内容中存储，也不在前端展示**。前端识别 provider 用 `api_base` 主域名 + `provider_type`。
+Fingerprint 是系統內部路由用的識別符號，**不在任何 JSON 內容中儲存，也不在前端展示**。前端識別 provider 用 `api_base` 主網域 + `provider_type`。
 
 ---
 
-## 3. KV 键位设计
+## 3. KV 鍵位設計
 
-| KV key | 内容 | 说明 |
+| KV key | 內容 | 說明 |
 |---|---|---|
-| `app_settings` | `app_settings` 对象（见第 4 节） | 前端写，GHA 读 |
-| `results:{fingerprint}` | 单 provider 最新测试结果（见第 5 节） | GHA 写，前端读 |
-| `checkpoint:{fingerprint}` | 单 provider 进行中 checkpoint（见第 6 节） | GHA 读写，前端只读摘要 |
+| `app_settings` | `app_settings` 物件（見第 4 節） | 前端寫，GHA 讀 |
+| `results:{fingerprint}` | 單 provider 最新測試結果（見第 5 節） | GHA 寫，前端讀 |
+| `checkpoint:{fingerprint}` | 單 provider 進行中 checkpoint（見第 6 節） | GHA 讀寫，前端只讀摘要 |
 
-`ADMIN_PASSWORD` 留在 Cloudflare Secrets（门禁，不可存 KV 自举）。
+`ADMIN_PASSWORD` 留在 Cloudflare Secrets（門禁，不可存 KV 自舉）。
 
-`PAGES_URL` 留在 GHA Secrets（鸡生蛋：读 KV 之前必须知道 KV 所在的 Pages URL）。`pages_url` 字段从 `app_settings` 中移除，因为 GHA 已经通过 Secret 知道，前端也知道自己的域名（`window.location.origin`），不需要再从 KV 读。
+`PAGES_URL` 留在 GHA Secrets（雞生蛋：讀 KV 之前必須知道 KV 所在的 Pages URL）。`pages_url` 欄位從 `app_settings` 中移除，因為 GHA 已經通過 Secret 知道，前端也知道自己的網域（`window.location.origin`），不需要再從 KV 讀。
 
 ---
 
-## 4. `app_settings` 结构
+## 4. `app_settings` 結構
 
 ```json
 {
@@ -136,13 +136,13 @@ Fingerprint 是系统内部路由用的标识符，**不在任何 JSON 内容中
 }
 ```
 
-`POST /api/settings` 全量替换整个对象。`providers[]` 顺序由前端维护，后端不排序。
+`POST /api/settings` 全量替換整個物件。`providers[]` 順序由前端維護，後端不排序。
 
 ---
 
-## 5. 测试结果结构（KV key: `results:{fingerprint}`）
+## 5. 測試結果結構（KV key: `results:{fingerprint}`）
 
-`async_test_keys.py` 完成一个 provider 测试后 POST 上传，由 worker 写入 `results:{fingerprint}`。
+`async_test_keys.py` 完成一個 provider 測試後 POST 上傳，由 worker 寫入 `results:{fingerprint}`。
 
 ```json
 {
@@ -153,7 +153,7 @@ Fingerprint 是系统内部路由用的标识符，**不在任何 JSON 内容中
   "invalid_records": [
     {
       "api_key": "sk-ccc",
-      "error_reason": "Key 专属硬伤 (Hard Failure - 401)",
+      "error_reason": "Key 專屬硬傷 (Hard Failure - 401)",
       "failed_models_details": null
     }
   ],
@@ -176,17 +176,17 @@ Fingerprint 是系统内部路由用的标识符，**不在任何 JSON 内容中
 ```
 
 注意：
-- JSON 内容中**不存储 fingerprint**，fingerprint 已体现在 KV key 名称中
-- `provider_type` 和 `api_base` 必须保留，前端展示时需要用来匹配对应 provider
-- `uploaded_at` 由 `_worker.js` 在写入时附加，Python 脚本本身不生成此字段
-- `model_performance.sample` 含 `has_thinking`（布尔值）、`thinking`、`content` 三个字段
-- 每次上传**覆盖**旧值，始终只保留最新一次结果
+- JSON 內容中**不儲存 fingerprint**，fingerprint 已體現在 KV key 名稱中
+- `provider_type` 和 `api_base` 必須保留，前端展示時需要用來匹配對應 provider
+- `uploaded_at` 由 `_worker.js` 在寫入時附加，Python 指令碼本身不產生此欄位
+- `model_performance.sample` 含 `has_thinking`（布林值）、`thinking`、`content` 三個欄位
+- 每次上傳**覆蓋**舊值，始終只保留最新一次結果
 
 ---
 
-## 6. Checkpoint 结构（KV key: `checkpoint:{fingerprint}`）
+## 6. Checkpoint 結構（KV key: `checkpoint:{fingerprint}`）
 
-脚本执行中途每 N 个任务写一次，用于中断后续跑。续跑完成并成功上传结果后删除。
+指令碼執行中途每 N 個任務寫一次，用於中斷後續跑。續跑完成併成功上傳結果後刪除。
 
 ```json
 {
@@ -214,174 +214,174 @@ Fingerprint 是系统内部路由用的标识符，**不在任何 JSON 内容中
 ```
 
 注意：
-- JSON 内容中**不存储 fingerprint**，fingerprint 已体现在 KV key 名称中
-- `dead_keys` 是完整列表（续跑时需要恢复为 `set`）
-- `results` 是完整半成品 dict（续跑时恢复，跑完后直接用来生成最终报告，不是"接在一起"而是**本来就是同一份**）
-- 前端只读 `provider_type` / `api_base` / `saved_at` / `total_tasks` / `completed_tasks` / `dead_keys`（取 `.length`）显示进度摘要，不展示 `results` 内容
+- JSON 內容中**不儲存 fingerprint**，fingerprint 已體現在 KV key 名稱中
+- `dead_keys` 是完整列表（續跑時需要恢復為 `set`）
+- `results` 是完整半成品 dict（續跑時恢復，跑完後直接用來產生最終報告，不是"接在一起"而是**本來就是同一份**）
+- 前端只讀 `provider_type` / `api_base` / `saved_at` / `total_tasks` / `completed_tasks` / `dead_keys`（取 `.length`）顯示進度摘要，不展示 `results` 內容
 
-前端 Checkpoint 摘要显示示例：
+前端 Checkpoint 摘要顯示示例：
 
 ```
-dashscope.aliyuncs.com  [openai]  ⏳ 执行中
-进度：87 / 150 任务
-已判死 Key：2 个
-最后存档：02:10:33
+dashscope.aliyuncs.com  [openai]  ⏳ 執行中
+進度：87 / 150 任務
+已判死 Key：2 個
+最後存檔：02:10:33
 ```
 
 ---
 
-## 7. API 契约
+## 7. API 契約
 
-### 公开端点（无需认证）
+### 公開端點（無需認證）
 
-| Method | Path | 说明 |
+| Method | Path | 說明 |
 |---|---|---|
-| `GET` | `/api/results?fp={fingerprint}` | 读取单 provider 最新结果 |
+| `GET` | `/api/results?fp={fingerprint}` | 讀取單 provider 最新結果 |
 
-返回：
+回傳：
 ```json
-{ "exists": true, "results": { /* 第5节结构 */ } }
+{ "exists": true, "results": { /* 第5節結構 */ } }
 // 或
 { "exists": false }
 ```
 
-### 管理端点（需 `Authorization: Bearer <ADMIN_PASSWORD>`）
+### 管理端點（需 `Authorization: Bearer <ADMIN_PASSWORD>`）
 
-| Method | Path | 说明 |
+| Method | Path | 說明 |
 |---|---|---|
-| `GET` | `/api/settings` | 读取完整 app_settings（含明文 keys） |
-| `POST` | `/api/settings` | 全量写入 app_settings；同时清理不再存在的 provider 的 checkpoint |
-| `POST` | `/api/results` | GHA 上传单 provider 结果，body 须含 `provider_type` + `api_base` 以计算 fingerprint |
-| `GET` | `/api/checkpoint?fp={fingerprint}` | 读取单 provider checkpoint 摘要（前端用） |
-| `POST` | `/api/checkpoint` | 写入单 provider checkpoint（body 须含 `provider_type` + `api_base`） |
-| `DELETE` | `/api/checkpoint?fp={fingerprint}` | 删除单 provider checkpoint |
+| `GET` | `/api/settings` | 讀取完整 app_settings（含明文 keys） |
+| `POST` | `/api/settings` | 全量寫入 app_settings；同時清理不再存在的 provider 的 checkpoint |
+| `POST` | `/api/results` | GHA 上傳單 provider 結果，body 須含 `provider_type` + `api_base` 以計算 fingerprint |
+| `GET` | `/api/checkpoint?fp={fingerprint}` | 讀取單 provider checkpoint 摘要（前端用） |
+| `POST` | `/api/checkpoint` | 寫入單 provider checkpoint（body 須含 `provider_type` + `api_base`） |
+| `DELETE` | `/api/checkpoint?fp={fingerprint}` | 刪除單 provider checkpoint |
 
-`POST /api/results` 处理逻辑：
-1. 从 body 的 `provider_type` + `api_base` 计算 fingerprint
-2. 写入 `results:{fingerprint}`，附加 `uploaded_at` 时间戳
-3. 自动删除 `checkpoint:{fingerprint}`（防止前端继续显示「执行中」）
+`POST /api/results` 處理邏輯：
+1. 從 body 的 `provider_type` + `api_base` 計算 fingerprint
+2. 寫入 `results:{fingerprint}`，附加 `uploaded_at` 時間戳
+3. 自動刪除 `checkpoint:{fingerprint}`（防止前端繼續顯示「執行中」）
 
 `POST /api/settings` 附加副作用：
-- 比对新旧 `providers[]`，对 identity（`api_base` / `provider_type`）已变更或被删除的旧 provider 自动执行 `kv.delete("checkpoint:{fp}")`
-- 仍存在的 provider 的 checkpoint 保持不变
+- 比對新舊 `providers[]`，對 identity（`api_base` / `provider_type`）已變更或被刪除的舊 provider 自動執行 `kv.delete("checkpoint:{fp}")`
+- 仍存在的 provider 的 checkpoint 保持不變
 
 ---
 
-## 8. `async_test_keys.py` 行为
+## 8. `async_test_keys.py` 行為
 
-### 8.1 本地模式（不设 `PAGES_URL` 环境变量）
+### 8.1 本機模式（不設 `PAGES_URL` 環境變數）
 
-- 只测试代码顶部配置区固定的单一 provider（`API_BASE` / `PROVIDER_TYPE`）
-- 从本地文件读 keys / models（配置区 `INPUT_FILE_PATH` / `MODELS_FILE_PATH`）
-- 支持 `EXTRA_BODY_JSON` 配置项（JSON 字符串，留空则不注入）
-- Checkpoint 写本地 `checkpoint.json`（固定路径，非 fingerprint 命名）
-- 结果写本地 `async_test_results.json`，不上传
+- 只測試程式碼頂部設定區固定的單一 provider（`API_BASE` / `PROVIDER_TYPE`）
+- 從本機檔案讀 keys / models（設定區 `INPUT_FILE_PATH` / `MODELS_FILE_PATH`）
+- 支援 `EXTRA_BODY_JSON` 設定項（JSON 字串，留空則不注入）
+- Checkpoint 寫本機 `checkpoint.json`（固定路徑，非 fingerprint 命名）
+- 結果寫本機 `async_test_results.json`，不上傳
 
-### 8.2 GHA 模式（设有 `PAGES_URL` + `ADMIN_PASSWORD`）
+### 8.2 GHA 模式（設有 `PAGES_URL` + `ADMIN_PASSWORD`）
 
 ```
 1. GET /api/settings
-2. 对 providers[] 逐个：
-   a. 计算 fingerprint
-   b. GET /api/checkpoint?fp=... 尝试恢复进度
-   c. 执行多 Key × 多 Model 矩阵测试
-      - 测试时根据 `provider_type` 自动拼接端点后缀。
-      - Checkpoint 每 N 任务写一次（`POST /api/checkpoint` 推送给 KV，同时可存本地）。
-   d. 完成后 POST /api/results（worker 接收时自动删除 KV checkpoint）
-   e. 删除本地 checkpoint 文件（`checkpoint.json`）
-3. 所有 provider 跑完后通知 Discord（由 GHA workflow YAML 负责）
+2. 對 providers[] 逐個：
+   a. 計算 fingerprint
+   b. GET /api/checkpoint?fp=... 嘗試恢復進度
+   c. 執行多 Key × 多 Model 矩陣測試
+      - 測試時根據 `provider_type` 自動拼接端點字尾。
+      - Checkpoint 每 N 任務寫一次（`POST /api/checkpoint` 推送給 KV，同時可存本機）。
+   d. 完成後 POST /api/results（worker 接收時自動刪除 KV checkpoint）
+   e. 刪除本機 checkpoint 檔案（`checkpoint.json`）
+3. 所有 provider 跑完後通知 Discord（由 GHA workflow YAML 負責）
 ```
 
-GHA log 中所有涉及 API Key 的输出均使用 `masked = f"{key[:6]}...{key[-4:]}"` 格式，明文 key 不出现在日志里。
+GHA log 中所有涉及 API Key 的輸出均使用 `masked = f"{key[:6]}...{key[-4:]}"` 格式，明文 key 不出現在日誌裡。
 
-### 8.3 核心测试逻辑摘要（不因多 provider 改变）
+### 8.3 核心測試邏輯摘要（不因多 provider 改變）
 
-- 多 Key × 多 Model → asyncio 并发队列（全局默认 `MAX_CONCURRENCY = 2`，可被 provider 的 `max_concurrency` 字段覆盖）
-- 单次请求超时 `TOTAL_TIMEOUT = 20s`（纯非流式请求）
-- 严格以 HTTP 2xx 且有正文/思考内容判定成功，超时切断记为 499
-- 429 / 408 触发一次重试（+2s 等待，惩罚时间叠加）
-- 401 / 403，或错误信息含 `balance` / `quota` 字符串 → Key 熔断，加入 `dead_keys`，跳过剩余模型
-- 成功判定：`has_content or has_thinking`（有正文或有思考内容均视为成功）
-- 交叉验证：`proven_working_models` 决定软失效判断
+- 多 Key × 多 Model → asyncio 併發佇列（全域預設 `MAX_CONCURRENCY = 2`，可被 provider 的 `max_concurrency` 欄位覆蓋）
+- 單次請求逾時 `TOTAL_TIMEOUT = 20s`（純非流式請求）
+- 嚴格以 HTTP 2xx 且有正文/思考內容判定成功，逾時切斷記為 499
+- 429 / 408 觸發一次重試（+2s 等待，懲罰時間疊加）
+- 401 / 403，或錯誤資訊含 `balance` / `quota` 字串 → Key 熔斷，加入 `dead_keys`，跳過剩餘模型
+- 成功判定：`has_content or has_thinking`（有正文或有思考內容均視為成功）
+- 交叉驗證：`proven_working_models` 決定軟失效判斷
 
 ---
 
-## 9. 前端行为
+## 9. 前端行為
 
-### 9.1 来源管理 Tab（首页，默认 Tab）
+### 9.1 來源管理 Tab（首頁，預設 Tab）
 
-- 展示所有 provider 卡片，每张卡片显示：
-  - 左上角**勾选框**，用于批量操作
-  - `provider_type` badge；若 `enabled: false` 则卡片加 `provider-card--disabled` 样式，最后一行最左侧以纯文本（与数字同字号、同字重，不加底色边框）显示「已停用」（2026-11-10 修订：原本是标头里的一颗警告色徽章）
-  - 设了别名就显示别名、没设就显示 `api_base` 主域名（截取，过长加省略号；原始 `api_base` 留在 `title` 提示里）
-  - Key 数量（行数统计）、Model 数量（逗号分隔计数），整组靠卡片右侧对齐，数字变宽时往左长、右侧与间距都不动
-  - 若 `max_concurrency` 不为 `null`，额外显示「并发: N」
-- 卡片区上方有**批量操作按钮**「批次启用」/「批次停用」：选中任意卡片后激活，点击后对所有已选 provider 批量更新 `enabled` 状态并清空选取
-- **新增 / 编辑**弹出 modal（`enabled` 状态**不在**此 modal 中修改，通过卡片勾选框 + 批量操作完成）：
-  - `provider_type`：带箭头下拉选择（选项：`openai` / `ollama` / `gemini` / `anthropic`，附加各自端点后缀的 Tooltip 提示）
-  - `api_base`：文字输入
-  - `API Keys`：多行 lined-editor（带行号），定高带内部滚动
-  - `Models`：多行 lined-editor（带行号），定高带内部滚动（保存时自动清理多余逗号）
-  - `Extra Body`：多行 lined-editor（带行号），选填 JSON，带实时格式验证状态提示
-  - `Max Concurrency`：数字输入，选填，留空则使用全局默认值
-- **删除**：卡片删除按钮
-- 所有变动 → `POST /api/settings`（全量提交整个 `providers[]`）
-- 登录后展示完整明文 key（无需掩码，因为已认证）
+- 展示所有 provider 卡片，每張卡片顯示：
+  - 左上角**勾選框**，用於批次操作
+  - `provider_type` badge；若 `enabled: false` 則卡片加 `provider-card--disabled` 樣式，最後一行最左側以純文本（與數字同字號、同字重，不加底色邊框）顯示「已停用」（2026-11-10 修訂：原本是標頭裡的一顆警告色徽章）
+  - 設了別名就顯示別名、沒設就顯示 `api_base` 主網域（擷取，過長加省略號；原始 `api_base` 留在 `title` 提示裡）
+  - Key 數量（行數統計）、Model 數量（逗號分隔計數），整組靠卡片右側對齊，數字變寬時往左長、右側與間距都不動
+  - 若 `max_concurrency` 不為 `null`，額外顯示「併發: N」
+- 卡片區上方有**批次操作按鈕**「批次啟用」/「批次停用」：選中任意卡片後啟用，點選後對所有已選 provider 批次更新 `enabled` 狀態並清空選取
+- **新增 / 編輯**彈出 modal（`enabled` 狀態**不在**此 modal 中修改，通過卡片勾選框 + 批次操作完成）：
+  - `provider_type`：帶箭頭下拉選擇（選項：`openai` / `ollama` / `gemini` / `anthropic`，附加各自端點字尾的 Tooltip 提示）
+  - `api_base`：文字輸入
+  - `API Keys`：多行 lined-editor（帶行號），定高帶內部捲動
+  - `Models`：多行 lined-editor（帶行號），定高帶內部捲動（儲存時自動清理多餘逗號）
+  - `Extra Body`：多行 lined-editor（帶行號），選填 JSON，帶即時格式驗證狀態提示
+  - `Max Concurrency`：數字輸入，選填，留空則使用全域預設值
+- **刪除**：卡片刪除按鈕
+- 所有變動 → `POST /api/settings`（全量提交整個 `providers[]`）
+- 登入後展示完整明文 key（無需掩碼，因為已認證）
 
-### 9.2 测试结果 Tab
+### 9.2 測試結果 Tab
 
-- 从 `GET /api/settings` 取 providers 列表
-- 对每个 provider 计算 fingerprint，并发调用：
+- 從 `GET /api/settings` 取 providers 列表
+- 對每個 provider 計算 fingerprint，併發呼叫：
   - `GET /api/results?fp=...`
   - `GET /api/checkpoint?fp=...`
-- 区块按「执行中」优先排序：有 usable checkpoint（checkpoint 比结果更新或无结果）的 provider 排最前
-- 每个 provider 显示一个**可折叠区块**，header 显示主域名 + `provider_type`
-- 若 checkpoint 存在，在区块顶部显示进度摘要（`completed/total`、死 key 数、最后存档时间）
-- 区块展开内容（来自 results）：
-  - **有效 Key**：带行号的 lined-editor 只读框（一行一个，明文）+ 一键复制
-  - **有效模型**：带行号的 lined-editor 只读框（逗号分隔，自动换行）+ 一键复制
-  - **模型性能列表**：表格，每行一个模型，含 sample 弹窗按钮
-  - **无效 Key**：按 `error_reason` 分组折叠，含 `failed_models_details`
-  - **失效模型**：逗号分隔纯文本
+- 區塊按「執行中」優先排序：有 usable checkpoint（checkpoint 比結果更新或無結果）的 provider 排最前
+- 每個 provider 顯示一個**可摺疊區塊**，header 顯示主網域 + `provider_type`
+- 若 checkpoint 存在，在區塊頂部顯示進度摘要（`completed/total`、死 key 數、最後存檔時間）
+- 區塊展開內容（來自 results）：
+  - **有效 Key**：帶行號的 lined-editor 只讀框（一行一個，明文）+ 一鍵複製
+  - **有效模型**：帶行號的 lined-editor 只讀框（逗號分隔，自動換行）+ 一鍵複製
+  - **模型效能列表**：表格，每行一個模型，含 sample 彈窗按鈕
+  - **無效 Key**：按 `error_reason` 分組摺疊，含 `failed_models_details`
+  - **失效模型**：逗號分隔純文本
 
-### 9.3 应用设定（topbar modal）
+### 9.3 應用設定（topbar modal）
 
-- GitHub Actions URL（「立即执行」按钮跳转目标）
-- Discord Webhook URL（附带一键「测试」按钮，点击直接从前端 POST 测试消息）
-- `pages_url` 字段已移除（GHA 从 Secret 读，前端从 `window.location.origin` 得到）
-- 变动 → `POST /api/settings`（merge 更新，不覆盖 providers）
+- GitHub Actions URL（「立即執行」按鈕跳轉目標）
+- Discord Webhook URL（附帶一鍵「測試」按鈕，點選直接從前端 POST 測試訊息）
+- `pages_url` 欄位已移除（GHA 從 Secret 讀，前端從 `window.location.origin` 得到）
+- 變動 → `POST /api/settings`（merge 更新，不覆蓋 providers）
 
-### 9.4 深浅色模式
+### 9.4 深淺色模式
 
-- topbar 提供切换开关（🌙 / ☀️ 图标）
-- 状态优先读 `localStorage`，初始 fallback `prefers-color-scheme`
-- CSS 通过 `data-theme="dark" / "light"` 切换
+- topbar 提供切換開關（🌙 / ☀️ 圖示）
+- 狀態優先讀 `localStorage`，初始 fallback `prefers-color-scheme`
+- CSS 通過 `data-theme="dark" / "light"` 切換
 
-### 9.5 Mock 数据（开发用）
+### 9.5 Mock 資料（開發用）
 
-通过在 URL 附加 `?mock` 进入开发模式（例：`http://127.0.0.1:8788/?mock`）。
-此时系统会跳过登入验证，并直接读取本地的 `public/mock.json` 档案来渲染全套设定、进度及结果资料，无需发送真实 API 请求。
+通過在 URL 附加 `?mock` 進入開發模式（例：`http://127.0.0.1:8788/?mock`）。
+此時系統會跳過登入驗證，並直接讀取本機的 `public/mock.json` 檔案來渲染全套設定、進度及結果資料，無需傳送真實 API 請求。
 
 ---
 
-## 10. 前端 UI 规范
+## 10. 前端 UI 規範
 
-- **字体**：正文 16px，辅助文字 14px，代码 / key 使用等宽字体，最小不低于 13px
-- **间距**：区块间 `gap: 1.5rem`，表单字段间 `gap: 1rem`，label 与 input 间 `gap: 0.5rem`
-- **弹窗设计**：所有 Modal 在电脑版和手机版均采取「屏幕正中央置中（并保留 padding）」设计，内容过长时自动出现内部滚轮，且只在 footer 保留取消/储存按钮。
-- **过长文字**：非关键区块（api_base 主域名展示、模型名列表等）超长时用 `text-overflow: ellipsis` 截断，不让布局撑破
-- **RWD (手机版)**：断点 `640px`。Topbar 转为汉堡抽屉选单（从右侧滑出，点击外部可关闭）。表单变为单列。
-- **登录防闪烁**：运用 App Shell 骨架屏架构与 `<head>` 的 inline-script 检查 `localStorage`，若已有 Token 会利用纯 CSS 瞬间隐藏登入画面，无缝等待接口验证。
+- **字型**：正文 16px，輔助文字 14px，程式碼 / key 使用等寬字型，最小不低於 13px
+- **間距**：區塊間 `gap: 1.5rem`，表單欄位間 `gap: 1rem`，label 與 input 間 `gap: 0.5rem`
+- **彈窗設計**：所有 Modal 在電腦版和手機版均採取「螢幕正中央置中（並保留 padding）」設計，內容過長時自動出現內部滾輪，且只在 footer 保留取消/儲存按鈕。
+- **過長文字**：非關鍵區塊（api_base 主網域展示、模型名列表等）超長時用 `text-overflow: ellipsis` 截斷，不讓佈局撐破
+- **RWD (手機版)**：斷點 `640px`。Topbar 轉為漢堡抽屜選單（從右側滑出，點選外部可關閉）。表單變為單列。
+- **登入防閃爍**：運用 App Shell 骨架畫面架構與 `<head>` 的 inline-script 檢查 `localStorage`，若已有 Token 會利用純 CSS 瞬間隱藏登入畫面，無縫等待介面驗證。
 
 ---
 
 ## 11. GitHub Actions Workflow
 
-GHA Secrets（仅需两个）：
-- `PAGES_URL`：Pages 域名（如 `https://xxx.pages.dev`）
-- `ADMIN_PASSWORD`：与 Cloudflare Pages 一致
+GHA Secrets（僅需兩個）：
+- `PAGES_URL`：Pages 網域（如 `https://xxx.pages.dev`）
+- `ADMIN_PASSWORD`：與 Cloudflare Pages 一致
 
-Discord 通知由 GHA workflow YAML 的独立 step 负责，从 `GET /api/settings` 读取 `discord_webhook_url` 后 POST。消息中的 Pages 链接直接用 `$PAGES_URL`（来自 Secret），不需要从 KV 读。
+Discord 通知由 GHA workflow YAML 的獨立 step 負責，從 `GET /api/settings` 讀取 `discord_webhook_url` 後 POST。訊息中的 Pages 連結直接用 `$PAGES_URL`（來自 Secret），不需要從 KV 讀。
 
 ---
 
@@ -389,31 +389,31 @@ Discord 通知由 GHA workflow YAML 的独立 step 负责，从 `GET /api/settin
 
 ### Cloudflare Pages
 
-1. Pages 项目输出目录：`public`
+1. Pages 專案輸出目錄：`public`
 2. Environment Variables → `ADMIN_PASSWORD`
-3. Functions → KV namespace bindings → 变量名 `KV_STORE`
+3. Functions → KV namespace bindings → 變數名 `KV_STORE`
 
 ### GitHub Actions
 
 Repo Secrets：`PAGES_URL`、`ADMIN_PASSWORD`
 
-### 首次完整验证顺序
+### 首次完整驗證順序
 
 ```
 1. 部署 Pages
-2. 前端登录 → 来源管理 → 添加至少一个 provider（填 keys + models）
-3. Topbar 设定 → 填 GitHub Actions URL（可选 Discord Webhook）
-4. GitHub Actions 手动触发
-5. 测试结果 Tab → 确认结果已上传
+2. 前端登入 → 來源管理 → 新增至少一個 provider（填 keys + models）
+3. Topbar 設定 → 填 GitHub Actions URL（可選 Discord Webhook）
+4. GitHub Actions 手動觸發
+5. 測試結果 Tab → 確認結果已上傳
 ```
 
 ---
 
-## 13. 不在范围内的内容
+## 13. 不在範圍內的內容
 
-- 视觉模式（vision）：已移除
-- Tester / Benchmark 分离：已合并为单次执行
-- `runner.py`：已废弃
+- 視覺模式（vision）：已移除
+- Tester / Benchmark 分離：已合併為單次執行
+- `runner.py`：已廢棄
 - `wrangler.toml`：不使用
-- `pages_url` KV 字段：已移除（GHA 用 Secret，前端用 `window.location.origin`）
-- Fingerprint 在任何 JSON 内容中存储或前端展示：不做
+- `pages_url` KV 欄位：已移除（GHA 用 Secret，前端用 `window.location.origin`）
+- Fingerprint 在任何 JSON 內容中儲存或前端展示：不做

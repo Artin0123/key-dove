@@ -35,15 +35,15 @@ export function rejectIfProxyDisabled(env: any): Response | null {
 
 export function proxyConfigError(env: any, settings: any): string | null {
   if (storageBackendName(env) !== "d1") {
-    return "转发需要 STORAGE_BACKEND=d1（KV 模式无法即时维护密钥状态与请求记录）";
+    return "轉發需要 STORAGE_BACKEND=d1（KV 模式無法即時維護金鑰狀態與請求紀錄）";
   }
   const proxyPassword = String(settings?.proxy_password || "").trim();
   if (!proxyPassword) {
-    return "代理密码未设定，请到右上角「设定」填写后再启用转发";
+    return "代理密碼未設定，請到右上角「設定」填寫後再啟用轉發";
   }
   const adminPassword = (env?.ADMIN_PASSWORD || "").trim();
   if (adminPassword && timingSafeEqual(proxyPassword, adminPassword)) {
-    return "代理密码不能与 ADMIN_PASSWORD 相同";
+    return "代理密碼不能與 ADMIN_PASSWORD 相同";
   }
   return null;
 }
@@ -53,7 +53,7 @@ export function proxyProviderActionError(meta: any): Response | null {
   if (!meta.alias) {
     return json(
       {
-        error: "请先在「来源管理」填写转发别名 (alias)，才能操作代理密钥",
+        error: "請先在「來源管理」填寫轉發別名 (alias)，才能操作代理金鑰",
       },
       400,
     );
@@ -249,14 +249,14 @@ export async function handleProxyTest(request: Request, env: any, _url: URL, ctx
       : "";
   const testModel = requestedModel || savedModel;
   if (!testModel) {
-    return json({ error: "尚未设定测试模型" }, 400);
+    return json({ error: "尚未設定測試模型" }, 400);
   }
 
   if (meta.providerType !== "google" && !meta.testPath) {
-    return json({ error: "请先在「来源管理」填写测试路径" }, 400);
+    return json({ error: "請先在「來源管理」填寫測試路徑" }, 400);
   }
   const probe = testRequestFor(meta.provider, testModel);
-  if (!probe) return json({ error: "无效的测试模型设定" }, 400);
+  if (!probe) return json({ error: "無效的測試模型設定" }, 400);
 
   const db = env.DB;
   const dbState = getDbState(db);
@@ -390,8 +390,8 @@ export async function handleProxyTest(request: Request, env: any, _url: URL, ctx
       console.error("proxy test upstream error", err);
     }
     const errText = timedOut
-      ? `请求超时（${Math.round(probeTimeoutMs / 1000)} 秒）`
-      : "上游连接失败";
+      ? `請求逾時（${Math.round(probeTimeoutMs / 1000)} 秒）`
+      : "上游連線失敗";
     return json({
       ok: false,
       status: timedOut ? 499 : 502,

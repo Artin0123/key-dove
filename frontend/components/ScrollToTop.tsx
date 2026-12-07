@@ -102,8 +102,8 @@ export function ScrollToTop() {
       id="scroll-to-top"
       type="button"
       class={`btn-scroll-top${visible ? " is-visible" : ""}`}
-      aria-label="回到顶部"
-      title="回到顶部"
+      aria-label="回到頂部"
+      title="回到頂部"
       onClick={scrollToTop}
       onPointerEnter={(e: any) => {
         if (e?.pointerType && e.pointerType !== "mouse") return;

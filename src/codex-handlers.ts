@@ -75,7 +75,7 @@ async function requireCodexD1(
   const blocked = rejectIfCodexNotD1(env);
   if (blocked) return blocked;
   if (!hasD1(env)) {
-    return json({ error: "STORAGE_BACKEND=d1 但没有绑定 D1 数据库 DB" }, 500);
+    return json({ error: "STORAGE_BACKEND=d1 但沒有繫結 D1 資料庫 DB" }, 500);
   }
   return null;
 }
@@ -428,7 +428,7 @@ export async function handleCodexProxyRecover(
   return json({ ok: true, account: serializeAccountRow(row) });
 }
 
-// ── GHA 與本地代理共用端點 ─────────────────────────────────────────────────
+// ── GHA 與本機代理共用端點 ─────────────────────────────────────────────────
 
 export async function handleGetCodexSync(
   request: Request,
@@ -486,7 +486,7 @@ async function releaseLease(db: any, id: string): Promise<void> {
 }
 
 /**
- * 雲端集中刷新：先檢查 D1 是否已被其他端換新（仍有效直接回傳），
+ * 雲端集中更新：先檢查 D1 是否已被其他端換新（仍有效直接回傳），
  * 再以 refreshing_until 原子租約互斥搶 20 秒租約後直連 auth.openai.com 換 token。
  */
 export async function handleCodexRefresh(
@@ -531,7 +531,7 @@ export async function handleCodexRefresh(
       .run();
     if (Number(grab?.meta?.changes) > 0) {
       // 搶到租約：重讀一次，避免覆蓋剛被其他端換好的 token
-      // （force 明確要求刷新，故不因「仍有效」跳過）
+      // （force 明確要求更新，故不因「仍有效」跳過）
       const current = await getAccountRow(db, id);
       if (!current) {
         await releaseLease(db, id);
@@ -646,7 +646,7 @@ export async function handleCodexOauth(
   return json({ ok: true, id: row ? row.id : null });
 }
 
-/** 整批或單筆、部分欄位狀態回寫（GHA 巡檢與本地代理低頻事件共用） */
+/** 整批或單筆、部分欄位狀態回寫（GHA 巡檢與本機代理低頻事件共用） */
 export async function handleCodexStatus(
   request: Request,
   env: any,
@@ -677,7 +677,7 @@ export async function handleCodexStatus(
         sets.push("usage_json = ?");
         params.push(JSON.stringify(u.usage));
       } else {
-        return json({ error: "usage 必须是物件或 null" }, 400);
+        return json({ error: "usage 必須是物件或 null" }, 400);
       }
     }
     if ("usage_error" in u) {
@@ -695,7 +695,7 @@ export async function handleCodexStatus(
         sets.push("last_run_json = ?");
         params.push(JSON.stringify(u.last_run));
       } else {
-        return json({ error: "last_run 必须是物件或 null" }, 400);
+        return json({ error: "last_run 必須是物件或 null" }, 400);
       }
     }
     if (u.recover_if_ok === true && u.proxy_disabled !== true) {
@@ -738,7 +738,7 @@ export async function handleCodexStatus(
   return json({ ok: true, updated: stmts.length });
 }
 
-/** 本地代理背景上報原始請求／回應 payload，寫入既有 proxy_logs 表 */
+/** 本機代理背景上報原始請求／回應 payload，寫入既有 proxy_logs 表 */
 export async function handleCodexLogs(
   request: Request,
   env: any,

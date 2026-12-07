@@ -23,7 +23,7 @@ export function SampleModal({ isOpen, onClose, model, sample }: SampleModalProps
       id="sample-overlay"
       isOpen={isOpen}
       onClose={onClose}
-      title={model || "模型回应样本"}
+      title={model || "模型回應樣本"}
       className="modal-panel--wide"
       footer={
         <button
@@ -32,7 +32,7 @@ export function SampleModal({ isOpen, onClose, model, sample }: SampleModalProps
           class="btn btn-ghost"
           onClick={onClose}
         >
-          关闭
+          關閉
         </button>
       }
     >

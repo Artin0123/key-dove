@@ -17,7 +17,7 @@ export function CopyButton({
   id,
   value,
   onResolveValue,
-  title = "复制",
+  title = "複製",
   className = "",
   variant = "default",
   disabled = false,
@@ -61,8 +61,8 @@ export function CopyButton({
       id={id}
       type="button"
       class={`${fullClass} ${copied ? "copied" : ""}`}
-      title={copied ? "已复制" : title}
-      aria-label={copied ? "已复制" : title}
+      title={copied ? "已複製" : title}
+      aria-label={copied ? "已複製" : title}
       disabled={disabled}
       onClick={handleClick}
       data-copy-val={value}

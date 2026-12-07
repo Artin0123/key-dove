@@ -1,8 +1,8 @@
-// Codex 帳號整合：上游常數、JWT claims、CPA JSON 與 token 刷新的純邏輯。
+// Codex 帳號整合：上游常數、JWT claims、CPA JSON 與 token 更新的純邏輯。
 // 常數與流程對齊 gpt-checker/src/lib/{openai,jwt,tokens,export,usage}.ts
 // 與 docs/codex-integration-plan.md 第 6.1 節契約。
 // 注意：Cloudflare Edge 僅 auth.openai.com 可直連；chatgpt.com 會被 403 擋下，
-// 因此 Worker 端只做 token 刷新，usage / responses 一律由 GHA 與本地代理直連。
+// 因此 Worker 端只做 token 更新，usage / responses 一律由 GHA 與本機代理直連。
 
 export const CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann";
 export const AUTH_URL = "https://auth.openai.com/oauth/authorize";
@@ -17,7 +17,7 @@ export const CODEX_USER_AGENT = "codex_cli_rs/0.155.1";
 export const CODEX_ORIGINATOR = "codex_cli_rs";
 export const DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna";
 
-/** access token 到期前 5 分鐘內才需要刷新 */
+/** access token 到期前 5 分鐘內才需要更新 */
 export const REFRESH_MARGIN_MS = 5 * 60 * 1000;
 /** refreshing_until 原子租約長度 */
 export const REFRESH_LEASE_MS = 20_000;
@@ -147,7 +147,7 @@ export function parseCpaItem(value: any): {
   }
   const type = typeof value.type === "string" ? value.type.trim() : "";
   if (type && type !== "codex") {
-    return { error: `不支援的憑證類型: ${type}` };
+    return { error: `不支援的憑證型別: ${type}` };
   }
   const refreshToken = nonEmptyString(value.refresh_token);
   if (!refreshToken) return { error: "缺少 refresh_token" };
@@ -219,7 +219,7 @@ export function toCpa(row: any): any {
   return out;
 }
 
-// ── Token 刷新（雲端集中執行；auth.openai.com 可由 Edge 直連）──────────────
+// ── Token 更新（雲端集中執行；auth.openai.com 可由 Edge 直連）──────────────
 
 export interface TokenResponse {
   access_token: string;

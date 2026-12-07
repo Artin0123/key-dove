@@ -113,7 +113,7 @@ export function App() {
   const handleLogin = async () => {
     const pwd = authPassword.trim();
     if (!pwd) {
-      setAuthError("请输入密码");
+      setAuthError("請輸入密碼");
       return;
     }
     setAuthError(null);
@@ -130,10 +130,10 @@ export function App() {
           document.documentElement.classList.add("has-token");
         }
       } else {
-        setAuthError(res?.error === "Unauthorized" ? "密码错误" : res?.error || "认证失败");
+        setAuthError(res?.error === "Unauthorized" ? "密碼錯誤" : res?.error || "認證失敗");
       }
     } catch (err: any) {
-      setAuthError(err.message === "Unauthorized" ? "密码错误" : `认证失败：${err.message}`);
+      setAuthError(err.message === "Unauthorized" ? "密碼錯誤" : `認證失敗：${err.message}`);
     } finally {
       setIsLoggingIn(false);
     }
@@ -303,9 +303,9 @@ export function App() {
     }
     if (res?.status === 409) {
       await loadInitialData();
-      throw new Error("设定已在其他分页更新，已自动重新载入最新内容，请再操作一次");
+      throw new Error("設定已在其他分頁更新，已自動重新載入最新內容，請再操作一次");
     }
-    throw new Error(res?.error || "保存失败");
+    throw new Error(res?.error || "儲存失敗");
   };
 
   const handleSaveSettings = async (patch: Partial<AppSettings>) => {
@@ -329,12 +329,12 @@ export function App() {
     const p = settings.providers[idx];
     if (!p) return;
     const host = extractHost(p.api_base);
-    if (!confirm(`确定删除 ${host} (${p.provider_type}) ？`)) return;
+    if (!confirm(`確定刪除 ${host} (${p.provider_type}) ？`)) return;
     const list = settings.providers.filter((_, i) => i !== idx);
     try {
       await commitSettingsSave({ ...settings, providers: list });
     } catch (err: any) {
-      showToast(err?.message || "删除失败", { type: "fail" });
+      showToast(err?.message || "刪除失敗", { type: "fail" });
     }
   };
 
@@ -347,7 +347,7 @@ export function App() {
     try {
       await commitSettingsSave({ ...settings, providers: list });
     } catch (err: any) {
-      showToast(err?.message || "保存失败", { type: "fail" });
+      showToast(err?.message || "儲存失敗", { type: "fail" });
     }
   };
 
@@ -363,7 +363,7 @@ export function App() {
     try {
       await commitSettingsSave({ ...settings, providers: list });
     } catch (err: any) {
-      showToast(err?.message || "保存失败", { type: "fail" });
+      showToast(err?.message || "儲存失敗", { type: "fail" });
     }
   };
 
@@ -375,7 +375,7 @@ export function App() {
         <section class="auth-card">
           <div>
             <h1>KEY DOVE</h1>
-            <p class="muted">输入管理密码以继续。</p>
+            <p class="muted">輸入管理密碼以繼續。</p>
           </div>
           <div class="auth-row">
             <input
@@ -447,14 +447,14 @@ export function App() {
         />
         <div id="topbar-menu" class={`topbar-menu ${mobileMenuOpen ? "open" : ""}`}>
           <div class="topbar-menu-header hidden-desktop">
-            <span class="topbar-menu-title">选单</span>
+            <span class="topbar-menu-title">選單</span>
             <button
               id="mobile-menu-close"
               class="btn-ghost btn-sm topbar-menu-close"
               type="button"
               onClick={() => setMobileMenuOpen(false)}
             >
-              关闭
+              關閉
             </button>
           </div>
           <nav class="tabs">
@@ -464,7 +464,7 @@ export function App() {
               data-tab="config"
               onClick={() => handleTabChange("config")}
             >
-              来源管理
+              來源管理
             </button>
             <button
               type="button"
@@ -472,7 +472,7 @@ export function App() {
               data-tab="results"
               onClick={() => handleTabChange("results")}
             >
-              测试结果
+              測試結果
             </button>
             <button
               type="button"
@@ -480,7 +480,7 @@ export function App() {
               data-tab="deadkeys"
               onClick={() => handleTabChange("deadkeys")}
             >
-              失效密钥
+              失效金鑰
             </button>
             {!isKvMode && (
               <button
@@ -489,7 +489,7 @@ export function App() {
                 data-tab="proxy"
                 onClick={() => handleTabChange("proxy")}
               >
-                代理转发
+                代理轉發
               </button>
             )}
             {!isKvMode && (
@@ -499,7 +499,7 @@ export function App() {
                 data-tab="logs"
                 onClick={() => handleTabChange("logs")}
               >
-                请求记录
+                請求紀錄
               </button>
             )}
           </nav>
@@ -517,7 +517,7 @@ export function App() {
               class="btn btn-secondary"
               onClick={() => setIsSettingsOpen(true)}
             >
-              设定
+              設定
             </button>
             <button
               id="logout-btn"
@@ -531,8 +531,8 @@ export function App() {
               id="theme-toggle"
               class="theme-toggle"
               type="button"
-              title="切换深浅色"
-              aria-label="切换深浅色模式"
+              title="切換深淺色"
+              aria-label="切換深淺色模式"
               onClick={toggleTheme}
             >
               {theme === "dark" ? "🌙" : "☀️"}
@@ -581,7 +581,7 @@ export function App() {
                 if (settings?.github_url) {
                   window.open(settings.github_url, "_blank");
                 } else {
-                  showToast("未设定 GitHub Actions URL，请至设定中配置", {
+                  showToast("未設定 GitHub Actions URL，請至設定中設定", {
                     type: "fail",
                   });
                 }

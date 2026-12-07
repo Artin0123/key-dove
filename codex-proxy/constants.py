@@ -18,7 +18,7 @@ CODEX_USER_AGENT = "codex_cli_rs/0.155.1"
 CODEX_ORIGINATOR = "codex_cli_rs"
 DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna"
 
-# access token 到期前 5 分鐘內需要刷新（margin 由雲端 /refresh 端點一併檢查）
+# access token 到期前 5 分鐘內需要更新（margin 由雲端 /refresh 端點一併檢查）
 REFRESH_MARGIN_MS = 5 * 60 * 1000
 
 # 逾時：上游轉發（SSE 可能長時間逐塊回來）、額度查詢、key-dove 面板、OAuth 等待

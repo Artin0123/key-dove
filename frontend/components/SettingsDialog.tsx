@@ -27,7 +27,7 @@ export function SettingsDialog({
   const [failThreshold, setFailThreshold] = useState("3");
   const [maxRetries, setMaxRetries] = useState("3");
   const [isTestingDiscord, setIsTestingDiscord] = useState(false);
-  const [discordBtnText, setDiscordBtnText] = useState("测试");
+  const [discordBtnText, setDiscordBtnText] = useState("測試");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -39,36 +39,36 @@ export function SettingsDialog({
       setMaxRetries(String(settings.proxy_max_retries ?? 3));
     }
     setError(null);
-    setDiscordBtnText("测试");
+    setDiscordBtnText("測試");
   }, [settings, isOpen]);
 
   const handleTestDiscord = async () => {
     const url = discordUrl.trim();
     if (!url) {
-      setError("请先输入 Discord Webhook URL");
+      setError("請先輸入 Discord Webhook URL");
       return;
     }
     setError(null);
     setIsTestingDiscord(true);
-    setDiscordBtnText("发送中...");
+    setDiscordBtnText("傳送中...");
     try {
       const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           content:
-            "🔔 **KEY DOVE**：这是一条测试通知。如果您看到此消息，表示 Webhook 已成功连线！",
+            "🔔 **KEY DOVE**：這是一條測試通知。如果您看到此訊息，表示 Webhook 已成功連線！",
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      setDiscordBtnText("发送成功！");
+      setDiscordBtnText("傳送成功！");
       setTimeout(() => {
-        setDiscordBtnText("测试");
+        setDiscordBtnText("測試");
         setIsTestingDiscord(false);
       }, 2000);
     } catch (err: any) {
-      setError(`发送失败: ${err?.message || "网络错误"}`);
-      setDiscordBtnText("测试");
+      setError(`傳送失敗: ${err?.message || "網路錯誤"}`);
+      setDiscordBtnText("測試");
       setIsTestingDiscord(false);
     }
   };
@@ -85,11 +85,11 @@ export function SettingsDialog({
       const retriesNum = parseInt(maxRetries.trim(), 10);
 
       if (Number.isNaN(thresholdNum) || thresholdNum < 1 || thresholdNum > 20) {
-        setError("失败禁用门槛必须介于 1 到 20 之间");
+        setError("失敗禁用門檻必須介於 1 到 20 之間");
         return;
       }
       if (Number.isNaN(retriesNum) || retriesNum < 0 || retriesNum > 10) {
-        setError("API Key 最多重试次数必须介于 0 到 10 之间");
+        setError("API Key 最多重試次數必須介於 0 到 10 之間");
         return;
       }
 
@@ -102,7 +102,7 @@ export function SettingsDialog({
       await onSave(patch);
       onClose();
     } catch (err: any) {
-      setError(err?.message || "保存失败");
+      setError(err?.message || "儲存失敗");
     }
   };
 
@@ -111,7 +111,7 @@ export function SettingsDialog({
       id="settings-dialog"
       isOpen={isOpen}
       onClose={onClose}
-      title="应用设定"
+      title="應用設定"
       footer={
         <div class="modal-footer-stack">
           <div class="modal-footer-row">
@@ -127,7 +127,7 @@ export function SettingsDialog({
                 class="btn btn-primary"
                 onClick={handleSave}
               >
-                储存
+                儲存
               </button>
               <button
                 id="settings-cancel-btn"
@@ -187,8 +187,8 @@ export function SettingsDialog({
       >
         <div class="field">
           <label class="field-label" for="set-proxy-password">
-            代理转发密钥
-            <Tooltip content="必须与 ADMIN_PASSWORD 不同" />
+            代理轉發金鑰
+            <Tooltip content="必須與 ADMIN_PASSWORD 不同" />
           </label>
           <div class="field-row">
             <div class="input-secret-wrap">
@@ -207,8 +207,8 @@ export function SettingsDialog({
                 id="set-proxy-password-toggle"
                 class="input-secret-toggle"
                 type="button"
-                aria-label={showPassword ? "隐藏密码" : "显示密码"}
-                title={showPassword ? "隐藏密码" : "显示密码"}
+                aria-label={showPassword ? "隱藏密碼" : "顯示密碼"}
+                title={showPassword ? "隱藏密碼" : "顯示密碼"}
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? EYE_OFF_SVG : EYE_SVG}
@@ -217,7 +217,7 @@ export function SettingsDialog({
             <CopyButton
               id="set-proxy-password-copy"
               value={proxyPassword}
-              title="复制代理转发密钥"
+              title="複製代理轉發金鑰"
               variant="input"
             />
           </div>
@@ -225,7 +225,7 @@ export function SettingsDialog({
 
         <div class="settings-grid-2">
           <label class="field">
-            <span class="field-label">失败禁用门槛</span>
+            <span class="field-label">失敗禁用門檻</span>
             <input
               type="number"
               id="set-proxy-fail-threshold"
@@ -240,7 +240,7 @@ export function SettingsDialog({
           </label>
 
           <label class="field">
-            <span class="field-label">API Key 最多重试次数</span>
+            <span class="field-label">API Key 最多重試次數</span>
             <input
               type="number"
               id="set-proxy-max-retries"

@@ -184,17 +184,17 @@ export async function handlePostSettings(request: Request, env: any): Promise<Re
     adminPassword &&
     timingSafeEqual(next.proxy_password, adminPassword)
   ) {
-    return json({ error: "代理密码不能与 ADMIN_PASSWORD 相同" }, 400);
+    return json({ error: "代理密碼不能與 ADMIN_PASSWORD 相同" }, 400);
   }
   if (next.github_url && !isHttpUrl(next.github_url)) {
     return json(
-      { error: "GitHub Actions URL 必须以 http:// 或 https:// 开头" },
+      { error: "GitHub Actions URL 必須以 http:// 或 https:// 開頭" },
       400,
     );
   }
   if (next.discord_webhook_url && !isHttpUrl(next.discord_webhook_url)) {
     return json(
-      { error: "Discord Webhook URL 必须以 http:// 或 https:// 开头" },
+      { error: "Discord Webhook URL 必須以 http:// 或 https:// 開頭" },
       400,
     );
   }

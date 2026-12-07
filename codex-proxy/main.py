@@ -3,7 +3,7 @@
 啟動順序：
   1. 載入 config.json（首次執行自動以預設值建立）
   2. 建立 HubClient / Reporter / AccountManager（禁用事件 → 背景寫回 D1）
-  3. 背景執行緒啟動 ThreadingHTTPServer（127.0.0.1:<port>，綁定失敗回報 GUI）
+  3. 背景執行緒啟動 ThreadingHTTPServer（127.0.0.1:<port>，繫結失敗回報 GUI）
   4. 開 Tkinter 視窗；關閉視窗即結束全部常駐執行緒
 """
 
@@ -52,7 +52,7 @@ def main() -> None:
         try:
             server = proxy.make_server(ctx)
         except OSError as err:
-            app.put("proxy_status", (False, f"127.0.0.1:{cfg['port']}（連接埠被占用）"))
+            app.put("proxy_status", (False, f"127.0.0.1:{cfg['port']}（連接埠被佔用）"))
             return
         app.put("proxy_status", (True, None))
         server.serve_forever()

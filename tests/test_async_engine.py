@@ -416,8 +416,8 @@ class AsyncEngineRegressionTests(unittest.TestCase):
             "error <n>",
         )
         self.assertEqual(
-            engine.normalize_message("余额不足（１２３）"),
-            "余额不足（１２３）",
+            engine.normalize_message("餘額不足（１２３）"),
+            "餘額不足（１２３）",
         )
         self.assertEqual(engine.normalize_message("(invalid key)"), "(invalid key)")
         self.assertNotEqual(

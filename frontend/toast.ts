@@ -111,7 +111,7 @@ export function showProxyToast(
   const closeBtn = document.createElement("button");
   closeBtn.className = "proxy-toast-close";
   closeBtn.type = "button";
-  closeBtn.setAttribute("aria-label", "关闭通知");
+  closeBtn.setAttribute("aria-label", "關閉通知");
   closeBtn.textContent = "×";
   closeBtn.addEventListener("click", () => {
     if (typeof opts.onClose === "function") opts.onClose();

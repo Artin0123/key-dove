@@ -1,4 +1,4 @@
-"""GUI 冒煙測試：不碰網路，只驗證視窗建構、表格刷新與帳號切換路徑。"""
+"""GUI 冒煙測試：不碰網路，只驗證視窗建構、表格更新與帳號切換路徑。"""
 
 import os
 import sys
@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # api-test/
-sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本地代理模組
+sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本機代理模組
 
 import tkinter as tk
 
@@ -53,7 +53,7 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertGreaterEqual(min_h, self.root.winfo_reqheight())
             self.assertEqual(app.default_size, (min_w, min_h))
 
-            # 表格刷新：2 列，無多餘前綴符號、顯示剩餘 % 與狀態文字
+            # 表格更新：2 列，無多餘字首符號、顯示剩餘 % 與狀態文字
             app.put("refresh")
             app._poll_queue()
             children = app.tree.get_children()
@@ -99,9 +99,9 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertGreaterEqual(min_w, self.root.winfo_reqwidth())
             self.assertGreaterEqual(min_h, self.root.winfo_reqheight())
             self.assertEqual(app.default_size, (min_w, min_h))
-            app.put("proxy_status", (False, "127.0.0.1:8787（連接埠被占用）"))
+            app.put("proxy_status", (False, "127.0.0.1:8787（連接埠被佔用）"))
             app._poll_queue()
-            self.assertIn("被占用", app.status_var.get())
+            self.assertIn("被佔用", app.status_var.get())
 
     def test_reload_hub_config_creates_file_and_updates_client(self):
         manager = AccountManager(3)
@@ -118,7 +118,7 @@ class TestGuiSmoke(unittest.TestCase):
                 info.assert_called_once()
                 self.assertIn(tmp, info.call_args[0][1])
 
-                # 寫入設定後再重載 → 立即生效免重開
+                # 寫入設定後再過載 → 立即生效免重開
                 with open(tmp, "w", encoding="utf-8") as fh:
                     fh.write('{"hub_url": "https://hub.example.com/", "password": "pw"}')
                 self.assertTrue(app._reload_hub_config())

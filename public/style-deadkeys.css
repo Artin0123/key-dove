@@ -136,7 +136,7 @@
     outline-offset: -2px;
 }
 
-/* 内层跟着格子走。改栏宽请改下面 .dk-host-col 的 width，不要改这里。 */
+/* 內層跟著格子走。改欄寬請改下面 .dk-host-col 的 width，不要改這裡。 */
 .dk-host-cell {
     display: block;
     max-width: 100%;
@@ -145,7 +145,7 @@
     white-space: nowrap;
 }
 
-/* 同上：跟着 .dk-key-col 的 width。 */
+/* 同上：跟著 .dk-key-col 的 width。 */
 .dk-key-line {
     display: flex;
     align-items: center;
@@ -194,7 +194,7 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* 错误讯息吃剩余栏宽时，内层也跟着撑满，避免再截成比栏更短。 */
+/* 錯誤訊息吃剩餘欄寬時，內層也跟著撐滿，避免再截成比欄更短。 */
 .dk-msg-line {
     display: flex;
     align-items: center;
@@ -211,11 +211,11 @@
     min-width: 0;
 }
 
-/* 只有失效密钥表用 fixed。
- * 电脑随窗口变宽/变窄：只有没写 width 的那一栏会跟着伸缩（现在是错误讯息）。
- * 其它栏写死 width，改其中一栏不必重算其余。
- * min-width = 各固定栏 + 错误讯息下限，窄于这个值时表格比容器宽，走 .table-scroll 横滑，
- * 而不是把 100% 硬塞进屏幕导致错误讯息和编辑叠在一起。 */
+/* 只有失效金鑰表用 fixed。
+ * 電腦隨視窗變寬/變窄：只有沒寫 width 的那一欄會跟著伸縮（現在是錯誤訊息）。
+ * 其它欄寫死 width，改其中一欄不必重算其餘。
+ * min-width = 各固定欄 + 錯誤訊息下限，窄於這個值時表格比容器寬，走 .table-scroll 橫滑，
+ * 而不是把 100% 硬塞進螢幕導致錯誤訊息和編輯疊在一起。 */
 .dk-table {
     table-layout: fixed;
     width: 100%;
@@ -242,7 +242,7 @@
     width: 8rem;
 }
 
-/* 够放「状态码▲」；fixed 表里不要用 1%（会变成整表的 1%）。 */
+/* 夠放「狀態碼▲」；fixed 表裡不要用 1%（會變成整表的 1%）。 */
 .data-table th.dk-code-col,
 .data-table td.dk-code-col {
     width: 5.5rem;
@@ -252,13 +252,13 @@
     font-variant-numeric: tabular-nums;
 }
 
-/* 唯一弹性栏：不设 width。min-width 是缩到多窄为止。 */
+/* 唯一彈性欄：不設 width。min-width 是縮到多窄為止。 */
 .data-table th.dk-msg-col,
 .data-table td.dk-msg-col {
     min-width: 10rem;
 }
 
-/* 平板：栏仍横滑（.table-scroll），先把供应商 / KEY 收一档。错误讯息仍是弹性栏。 */
+/* 平板：欄仍橫滑（.table-scroll），先把供應商 / KEY 收一檔。錯誤訊息仍是彈性欄。 */
 @media (max-width: 900px) {
     .dk-table {
         min-width: 53rem;

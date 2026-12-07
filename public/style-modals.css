@@ -298,7 +298,7 @@ dialog.native-dialog.modal-panel--wide {
 
 /* A link that leaves the page says so with an arrow raised to the top-right of
    its label. The arrow is a visual cue only, so the span is aria-hidden and the
-   link's name stays just "Gateway 记录". */
+   link's name stays just "Gateway 紀錄". */
 .btn-ext {
     align-self: flex-start;
     margin-top: 0.1rem;

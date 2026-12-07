@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Codex 帐号每日巡检（GitHub Actions）。
+"""Codex 帳號每日巡檢（GitHub Actions）。
 
-流程（对齐 gpt-checker/scripts/runner.ts，但 token 刷新统一由 key-dove 云端执行）：
-  GET /api/codex/sync 取启用帐号
-    → 需要时 POST /api/codex/accounts/:id/refresh 换新 token（云端集中刷新）
-    → GET chatgpt.com/backend-api/wham/usage 查额度（401 则强制刷新后重试一次）
-    → 依窗口是否已开始倒数为条件送极简保活讯息（"only reply 1."，SSE 读取终止事件）
-    → POST /api/codex/status 整批写回额度与巡检结果（成功且仍有可用额度时自动恢复转发禁用态，失败不禁用）
+流程（對齊 gpt-checker/scripts/runner.ts，但 token 更新統一由 key-dove 雲端執行）：
+  GET /api/codex/sync 取啟用帳號
+    → 需要時 POST /api/codex/accounts/:id/refresh 換新 token（雲端集中更新）
+    → GET chatgpt.com/backend-api/wham/usage 查額度（401 則強制更新後重試一次）
+    → 依視窗是否已開始倒數為條件送極簡保活訊息（"only reply 1."，SSE 讀取終止事件）
+    → POST /api/codex/status 整批寫回額度與巡檢結果（成功且仍有可用額度時自動恢復轉發禁用態，失敗不禁用）
 
-Discord 通知由 .github/workflows/main.yml 统一发送。
-零第三方依赖，仅使用 Python 标准库。环境变量：PAGES_URL / ADMIN_PASSWORD。
+Discord 通知由 .github/workflows/main.yml 統一傳送。
+零第三方依賴，僅使用 Python 標準庫。環境變數：PAGES_URL / ADMIN_PASSWORD。
 """
 
 import json
@@ -69,7 +69,7 @@ PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
 
 def hub_call(method, path, body=None, allow_http_error=False):
     if not BASE or not PASSWORD:
-        raise RuntimeError("缺少 PAGES_URL 或 ADMIN_PASSWORD 环境变量")
+        raise RuntimeError("缺少 PAGES_URL 或 ADMIN_PASSWORD 環境變數")
     data = json.dumps(body).encode() if body is not None else None
     req = Request(
         BASE + path,
@@ -86,7 +86,10 @@ def hub_call(method, path, body=None, allow_http_error=False):
         with urlopen(req, timeout=HUB_TIMEOUT_S) as res:
             text = res.read().decode("utf-8", "replace")
     except HTTPError as err:
-        raw = err.read().decode("utf-8", "replace")
+        try:
+            raw = err.read().decode("utf-8", "replace")
+        finally:
+            err.close()
         if allow_http_error:
             try:
                 parsed = json.loads(raw)
@@ -108,7 +111,7 @@ def hub_call(method, path, body=None, allow_http_error=False):
 
 
 def refresh_via_hub(account_id, force=False):
-    """云端集中刷新；成功回传新凭证 dict，refresh 失效抛 UpstreamError。"""
+    """雲端集中更新；成功回傳新憑證 dict，refresh 失效拋 UpstreamError。"""
     res = hub_call(
         "POST",
         f"/api/codex/accounts/{account_id}/refresh",
@@ -125,10 +128,10 @@ def refresh_via_hub(account_id, force=False):
     raise UpstreamError("refresh_failed", error)
 
 
-# ── 上游直连（GHA runner 可达 chatgpt.com）──────────────────────────────────
+# ── 上游直連（GHA runner 可達 chatgpt.com）──────────────────────────────────
 
 def fetch_usage(access_token, account_id):
-    """GET wham/usage → 额度快照（结构与 key-dove usage_json 契约一致）。"""
+    """GET wham/usage → 額度快照（結構與 key-dove usage_json 契約一致）。"""
     req = Request(
         USAGE_URL,
         headers={
@@ -144,11 +147,15 @@ def fetch_usage(access_token, account_id):
             body = res.read().decode("utf-8", "replace")
             status = res.status
     except HTTPError as err:
-        body = err.read().decode("utf-8", "replace")
+        try:
+            body = err.read().decode("utf-8", "replace")
+            code = err.code
+        finally:
+            err.close()
         raise UpstreamError(
             "usage_failed",
-            describe_failure(err.code, body),
-            err.code,
+            describe_failure(code, body),
+            code,
         ) from err
     except URLError as err:
         raise UpstreamError(
@@ -182,7 +189,7 @@ def parse_window(name, raw):
 
 
 def parse_usage(payload):
-    """整理 wham/usage 回应：primary / secondary / additional_rate_limits[] 摊平。"""
+    """整理 wham/usage 回應：primary / secondary / additional_rate_limits[] 攤平。"""
     if not isinstance(payload, dict):
         payload = {}
     windows = []
@@ -211,7 +218,7 @@ def parse_usage(payload):
 
 
 def window_not_started(w, usage):
-    """窗口还没开始倒数：以「抓取当下」为准，距离重置 == 窗口长度。"""
+    """視窗還沒開始倒數：以「抓取當下」為準，距離重設 == 視窗長度。"""
     if w.get("windowSeconds") is None:
         return False
     left = w.get("resetAfterSeconds")
@@ -228,7 +235,7 @@ def keepalive_eligible_window(usage):
 
 
 def classify_event(ev):
-    """终止事件：completed/done 成功；failed/incomplete/cancelled/error 失败。"""
+    """終止事件：completed/done 成功；failed/incomplete/cancelled/error 失敗。"""
     if not isinstance(ev, dict):
         return None
     etype = ev.get("type")
@@ -263,7 +270,7 @@ def classify_event(ev):
 
 
 def send_keepalive(access_token, account_id, model):
-    """送极简保活讯息（"only reply 1."）：请求送达对方并收到回应即算送出；回传 (status, upstream_error)。"""
+    """送極簡保活訊息（"only reply 1."）：請求送達對方並收到回應即算送出；回傳 (status, upstream_error)。"""
     body = json.dumps({
         "model": model,
         "instructions": "",
@@ -301,7 +308,7 @@ def send_keepalive(access_token, account_id, model):
                 )
             return status, describe_failure(status, payload)
 
-        # 逐行读取 SSE；事件可能被切在不同 chunk
+        # 逐行讀取 SSE；事件可能被切在不同 chunk
         data_lines = []
         total = 0
         for raw in res:
@@ -330,7 +337,7 @@ def send_keepalive(access_token, account_id, model):
         conn.close()
 
 
-# ── 单帐号巡检流程 ──────────────────────────────────────────────────────────
+# ── 單帳號巡檢流程 ──────────────────────────────────────────────────────────
 
 def needs_refresh(account, now_ms):
     return not account.get("access_token") or (
@@ -373,7 +380,7 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
 
     current = dict(account)
     if not current.get("account_id"):
-        result["reason"] = "缺少 account_id，无法查询额度；请重新登录或导入补齐"
+        result["reason"] = "缺少 account_id，無法查詢額度；請重新登入或匯入補齊"
         result["anomalies"].append(result["reason"])
         result["status_update"] = {
             "usage_error": result["reason"],
@@ -413,8 +420,8 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
         if not w:
             result["status"] = "skipped"
             result["reason"] = (
-                "窗口已开始倒数，不用再送" if usage["windows"]
-                else "没有额度窗口，不用送"
+                "視窗已開始倒數，不用再送" if usage["windows"]
+                else "沒有額度視窗，不用送"
             )
         else:
             status, upstream_error = send_keepalive(
@@ -429,15 +436,15 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
             result["http_status"] = status
             result["upstream_error"] = upstream_error
             result["reason"] = (
-                f"窗口 {w['name']}；对方回报错误，仍算送出：{upstream_error}"
-                if upstream_error else f"窗口 {w['name']}"
+                f"視窗 {w['name']}；對方回報錯誤，仍算送出：{upstream_error}"
+                if upstream_error else f"視窗 {w['name']}"
             )
             time.sleep(3)
             try:
                 usage = usage_with_retry()
                 result["usage"] = usage
             except (UpstreamError, RuntimeError) as err:
-                result["anomalies"].append(f"送保活后重新查额度失败：{err}")
+                result["anomalies"].append(f"送保活後重新查額度失敗：{err}")
 
         result["status_update"] = {
             "usage": result["usage"],
@@ -468,15 +475,15 @@ def run_account(account, model=DEFAULT_KEEPALIVE_MODEL):
 def main():
     sync = hub_call("GET", "/api/codex/sync", allow_http_error=True)
     if sync.get("code") == "CODEX_DISABLED":
-        print("KV 模式未启用 Codex 功能，跳过。")
+        print("KV 模式未啟用 Codex 功能，跳過。")
         return 0
     if not sync.get("ok"):
         detail = sync.get("error") or sync.get("detail") or sync.get("title") or sync
-        print(f"读取 /api/codex/sync 失败: {detail}", file=sys.stderr)
+        print(f"讀取 /api/codex/sync 失敗: {detail}", file=sys.stderr)
         return 1
     accounts = sync.get("accounts") or []
     if not accounts:
-        print("没有启用的 Codex 帐号，跳过。")
+        print("沒有啟用的 Codex 帳號，跳過。")
         return 0
 
     raw_model = sync.get("test_model")
@@ -500,7 +507,7 @@ def main():
         try:
             hub_call("POST", "/api/codex/status", {"updates": updates})
         except RuntimeError as err:
-            print(f"额度结果写回面板失败：{err}", file=sys.stderr)
+            print(f"額度結果寫回面板失敗：{err}", file=sys.stderr)
             return 1
     return 0
 

@@ -100,15 +100,15 @@ export function storageConfigError(env: any): string | null {
   const name = storageBackendName(env);
   const raw = typeof env?.STORAGE_BACKEND === "string" ? env.STORAGE_BACKEND.trim() : "";
   if (name !== "d1" && name !== "kv") {
-    return `STORAGE_BACKEND=${raw} 无效；只能填 d1 或 kv`;
+    return `STORAGE_BACKEND=${raw} 無效；只能填 d1 或 kv`;
   }
   if (name === "d1" && !hasD1(env)) {
     return raw
-      ? "STORAGE_BACKEND=d1 但没有绑定 D1 数据库 DB"
-      : "STORAGE_BACKEND=d1（未设定时的预设值）但没有绑定 D1 数据库 DB";
+      ? "STORAGE_BACKEND=d1 但沒有繫結 D1 資料庫 DB"
+      : "STORAGE_BACKEND=d1（未設定時的預設值）但沒有繫結 D1 資料庫 DB";
   }
   if (name === "kv" && !hasKv(env)) {
-    return "STORAGE_BACKEND=kv 但没有绑定 KV 命名空间 KV_STORE";
+    return "STORAGE_BACKEND=kv 但沒有繫結 KV 名稱空間 KV_STORE";
   }
   return null;
 }

@@ -79,17 +79,17 @@ export function ResultsTab({
       <div class="panel-head">
         <div>
           <div class="results-title-row">
-            <h2>测试结果</h2>
+            <h2>測試結果</h2>
             {isRunning && (
               <span id="results-running-badge" class="running-status">
-                ⏳ 执行中
+                ⏳ 執行中
               </span>
             )}
           </div>
           <p class="muted">
             {isCodexMode
-              ? "查看 Codex 账号最新巡检额度与状态。"
-              : "查看最新排程执行或手动执行的完整测试报表。"}
+              ? "檢視 Codex 帳號最新巡檢額度與狀態。"
+              : "檢視最新排程執行或手動執行的完整測試報表。"}
           </p>
         </div>
         <div class="panel-head-actions">
@@ -99,7 +99,7 @@ export function ResultsTab({
             class="btn btn-primary"
             onClick={onRunNow}
           >
-            立即执行 / 查看记录<span class="btn-ext" aria-hidden="true">↗</span>
+            立即執行 / 檢視紀錄<span class="btn-ext" aria-hidden="true">↗</span>
           </button>
         </div>
       </div>
@@ -109,8 +109,8 @@ export function ResultsTab({
       ) : withResults.length === 0 ? (
         <div id="results-empty" class="state-card">
           {isRunning
-            ? "测试正在进行中，尚无历史结果。"
-            : "尚无测试结果，请先执行一次测试。"}
+            ? "測試正在進行中，尚無歷史結果。"
+            : "尚無測試結果，請先執行一次測試。"}
         </div>
       ) : (
         <div id="results-body">
@@ -198,7 +198,7 @@ export function ResultsTab({
                               <span class="inv-key-mono">{maskKey(k)}</span>
                               <CopyButton
                                 value={k}
-                                title="复制 KEY"
+                                title="複製 KEY"
                               />
                             </div>
                           ))}
@@ -243,7 +243,7 @@ export function ResultsTab({
                             </span>
                             <CopyButton
                               value={copyVal}
-                              title="复制错误讯息"
+                              title="複製錯誤訊息"
                             />
                             <span class="inv-group-toggle">▼</span>
                           </div>
@@ -253,7 +253,7 @@ export function ResultsTab({
                                 <span class="inv-key-mono">{maskKey(k)}</span>
                                 <CopyButton
                                   value={k}
-                                  title="复制 KEY"
+                                  title="複製 KEY"
                                 />
                               </div>
                             ))}
@@ -324,17 +324,17 @@ export function ResultsTab({
                   {/* Performance Section */}
                   {perfModels.length > 0 && (
                     <div class="result-section">
-                      <div class="section-title">模型性能</div>
+                      <div class="section-title">模型效能</div>
                       <div class="table-scroll">
                         <table class="data-table">
                           <thead>
                             <tr>
                               <th>模型</th>
-                              <th>成功数</th>
-                              <th>avg 总耗时</th>
-                              <th>超时率</th>
+                              <th>成功數</th>
+                              <th>avg 總耗時</th>
+                              <th>逾時率</th>
                               <th>有思考</th>
-                              <th>答案验证</th>
+                              <th>答案驗證</th>
                               <th>Sample</th>
                             </tr>
                           </thead>
@@ -374,14 +374,14 @@ export function ResultsTab({
                                     {p.answer_verified === true ? (
                                       <span
                                         class="ok"
-                                        title="至少一次成功回应中包含 323"
+                                        title="至少一次成功回應中包含 323"
                                       >
                                         ✓
                                       </span>
                                     ) : p.answer_verified === false ? (
                                       <span
                                         class="na"
-                                        title="未包含预期答案"
+                                        title="未包含預期答案"
                                       >
                                         ✗
                                       </span>
@@ -401,7 +401,7 @@ export function ResultsTab({
                                           })
                                         }
                                       >
-                                        查看
+                                        檢視
                                       </button>
                                     ) : (
                                       <span class="na">-</span>

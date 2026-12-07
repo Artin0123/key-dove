@@ -181,7 +181,7 @@ export function ProxyTab({
           })),
         }
       : null;
-  // 有启用中的 Codex 账号时固定排在供应商清单第一个（不随顶部模式切换自动跳动）
+  // 有啟用中的 Codex 帳號時固定排在供應商清單第一個（不隨頂部模式切換自動跳動）
   const allProviders = codexProvider
     ? [codexProvider, ...validProviders]
     : validProviders;
@@ -205,10 +205,10 @@ export function ProxyTab({
 
   const hasProviders = allProviders.length > 0;
 
-  // 停留在「代理转发」且页面可见时：
-  // 1) 本地计时器按需刷新：当前页有 60 秒内时间戳时每秒跳动（1 秒前～59 秒前）；
-  //    全都满 1 分钟后降频为每 60 秒刷新一次；全是「从未」时零重渲染。
-  // 2) 每 5 秒以 ?since_seq= 轻量同步一次外部转发状态（无变动时后端 0 次 D1 查询）。
+  // 停留在「代理轉發」且頁面可見時：
+  // 1) 本機計時器按需更新：目前頁有 60 秒內時間戳時每秒跳動（1 秒前～59 秒前）；
+  //    全都滿 1 分鐘後降頻為每 60 秒更新一次；全是「從未」時零重渲染。
+  // 2) 每 5 秒以 ?since_seq= 輕量同步一次外部轉發狀態（無變動時後端 0 次 D1 查詢）。
   useEffect(() => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     if (!hasProviders) return;
@@ -387,24 +387,24 @@ export function ProxyTab({
   }, []);
 
   const proxySubtitle =
-    "密钥自动轮用，连续失败达门槛后禁用；Codex 账号按额度切换，耗尽或连败达门槛后禁用。";
+    "金鑰自動輪用，連續失敗達門檻後禁用；Codex 帳號按額度切換，耗盡或連敗達門檻後禁用。";
 
   if (allProviders.length === 0) {
     return (
       <section class="tab-panel active" id="tab-proxy" ref={sectionRef}>
         <div class="panel-head">
           <div>
-            <h2>代理转发</h2>
+            <h2>代理轉發</h2>
             <p class="muted">{proxySubtitle}</p>
           </div>
         </div>
         {!proxyEnabled && (
           <div id="proxy-notice" class="alert alert-error">
-            {proxyMessage || "转发功能目前停用"}
+            {proxyMessage || "轉發功能目前停用"}
           </div>
         )}
         <div id="proxy-empty" class="state-card">
-          尚未添加已设定转发别名的服务商，请先到「来源管理」配置转发别名。
+          尚未新增已設定轉發別名的供應商，請先到「來源管理」設定轉發別名。
         </div>
       </section>
     );
@@ -521,7 +521,7 @@ export function ProxyTab({
     if (!p) return;
     const selectedModel = currentModel.trim();
     if (!selectedModel) {
-      triggerToast("尚未设定测试模型。", {
+      triggerToast("尚未設定測試模型。", {
         type: "fail",
         duration: PROXY_TOAST_FAIL_MS,
       });
@@ -530,7 +530,7 @@ export function ProxyTab({
     const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
     activeAbortRef.current = controller;
     setIsBusy(true);
-    const pendingToast = triggerToast("正在测试密钥", {
+    const pendingToast = triggerToast("正在測試金鑰", {
       type: "info",
       duration: 0,
       pending: true,
@@ -556,7 +556,7 @@ export function ProxyTab({
       return res;
     } catch (err: any) {
       if (controller?.signal.aborted || err?.name === "AbortError") return;
-      triggerToast(err?.message || "请求失败", {
+      triggerToast(err?.message || "請求失敗", {
         type: "fail",
         duration: PROXY_TOAST_FAIL_MS,
       });
@@ -579,7 +579,7 @@ export function ProxyTab({
     if (!p) return;
     const selectedModel = currentModel.trim();
     if (!selectedModel) {
-      triggerToast("尚未设定测试模型。", {
+      triggerToast("尚未設定測試模型。", {
         type: "fail",
         duration: PROXY_TOAST_FAIL_MS,
       });
@@ -590,7 +590,7 @@ export function ProxyTab({
       return mode === "disabled" ? k.disabled : !k.disabled;
     });
     if (!targetKeys.length) {
-      triggerToast("没有符合这个条件的密钥。", {
+      triggerToast("沒有符合這個條件的金鑰。", {
         type: "info",
         duration: PROXY_TOAST_OK_MS,
       });
@@ -601,7 +601,7 @@ export function ProxyTab({
     activeAbortRef.current = controller;
     setIsBusy(true);
     const pendingToast = triggerToast(
-      mode === "disabled" ? "正在测试无效密钥" : "正在测试有效密钥",
+      mode === "disabled" ? "正在測試無效金鑰" : "正在測試有效金鑰",
       {
         type: "info",
         duration: 0,
@@ -662,7 +662,7 @@ export function ProxyTab({
       if (controller?.signal.aborted) return;
       onRefresh?.();
       triggerToast(
-        `测试完成，${ok} 个成功，${fail} 个失败。`,
+        `測試完成，${ok} 個成功，${fail} 個失敗。`,
         {
           type: fail > 0 ? "fail" : "ok",
           duration: fail > 0 ? PROXY_TOAST_FAIL_MS : PROXY_TOAST_OK_MS,
@@ -670,7 +670,7 @@ export function ProxyTab({
       );
     } catch (err: any) {
       if (controller?.signal.aborted || err?.name === "AbortError") return;
-      triggerToast(`批量测试失败：${err.message || ""}`, {
+      triggerToast(`批次測試失敗：${err.message || ""}`, {
         type: "fail",
         duration: PROXY_TOAST_FAIL_MS,
       });
@@ -694,8 +694,8 @@ export function ProxyTab({
     if (
       !confirm(
         isCodexSelected
-          ? `确定恢复 codex 下的全部 ${disabledCount} 个已禁用账号？恢复后会重新参与转发。`
-          : `确定恢复当前供应商下的全部 ${disabledCount} 把失效密钥？恢复后会重新参与轮用。`,
+          ? `確定恢復 codex 下的全部 ${disabledCount} 個已禁用帳號？恢復後會重新參與轉發。`
+          : `確定恢復目前供應商下的全部 ${disabledCount} 把失效金鑰？恢復後會重新參與輪用。`,
       )
     ) {
       return;
@@ -721,8 +721,8 @@ export function ProxyTab({
       disable &&
       !confirm(
         isCodexSelected
-          ? "确定禁用这个账号？禁用后将不再参与转发。"
-          : "确定禁用这把密钥？禁用后将不再参与轮用。",
+          ? "確定禁用這個帳號？禁用後將不再參與轉發。"
+          : "確定禁用這把金鑰？禁用後將不再參與輪用。",
       )
     ) {
       return;
@@ -762,14 +762,14 @@ export function ProxyTab({
     <section class="tab-panel active" id="tab-proxy" ref={sectionRef}>
       <div class="panel-head">
         <div>
-          <h2>代理转发</h2>
+          <h2>代理轉發</h2>
           <p class="muted">{proxySubtitle}</p>
         </div>
       </div>
 
       {!proxyEnabled && !isCodexSelected && (
         <div id="proxy-notice" class="alert alert-error">
-          {proxyMessage || "转发功能目前停用"}
+          {proxyMessage || "轉發功能目前停用"}
         </div>
       )}
 
@@ -777,7 +777,7 @@ export function ProxyTab({
         <div class="proxy-toolbar-row proxy-toolbar-row--provider">
           <div class="proxy-provider-group">
             <label class="proxy-toolbar-label" for="proxy-provider">
-              供应商
+              供應商
             </label>
             <div class="proxy-provider-col">
               <CustomSelect
@@ -800,7 +800,7 @@ export function ProxyTab({
           </div>
 
           <div class="proxy-url-group">
-            <span class="proxy-toolbar-label">转发地址</span>
+            <span class="proxy-toolbar-label">轉發地址</span>
             <div class="proxy-url-wrap">
               <code id="proxy-url" class="input-text proxy-url">
                 {fullUrl}
@@ -808,7 +808,7 @@ export function ProxyTab({
               <CopyButton
                 id="proxy-url-copy"
                 value={fullUrl}
-                title="复制转发网址"
+                title="複製轉發網址"
                 variant="input"
               />
             </div>
@@ -819,7 +819,7 @@ export function ProxyTab({
           {isCodexSelected ? (
             <div class="proxy-model-group">
               <label class="proxy-model-label" for="proxy-codex-port">
-                本地端口
+                本機連接埠
               </label>
               <input
                 id="proxy-codex-port"
@@ -838,7 +838,7 @@ export function ProxyTab({
                     : Number.NaN;
                   if (!Number.isInteger(n) || n < 1 || n > 65535) {
                     setPortDraft(String(safePort));
-                    triggerToast("本地端口必须介于 1 到 65535 之间", {
+                    triggerToast("本機連接埠必須介於 1 到 65535 之間", {
                       type: "fail",
                       duration: PROXY_TOAST_FAIL_MS,
                     });
@@ -848,13 +848,13 @@ export function ProxyTab({
                   if (n !== safePort && onSaveCodexLocalPort) {
                     try {
                       await onSaveCodexLocalPort(n);
-                      triggerToast(`已保存本地端口 ${n}`, {
+                      triggerToast(`已儲存本機連接埠 ${n}`, {
                         type: "ok",
                         duration: PROXY_TOAST_OK_MS,
                       });
                     } catch (err: any) {
                       setPortDraft(String(safePort));
-                      triggerToast(err?.message || "保存端口失败", {
+                      triggerToast(err?.message || "儲存連接埠失敗", {
                         type: "fail",
                         duration: PROXY_TOAST_FAIL_MS,
                       });
@@ -872,9 +872,9 @@ export function ProxyTab({
             <div class="proxy-model-group">
               <span class="proxy-model-heading">
                 <label class="proxy-model-label" for="proxy-test-model">
-                  测试模型
+                  測試模型
                 </label>
-                <Tooltip content="点击测试按钮后才储存测试模型" />
+                <Tooltip content="點選測試按鈕後才儲存測試模型" />
               </span>
               <CustomSelect
                 id="proxy-test-model"
@@ -888,18 +888,18 @@ export function ProxyTab({
 
           <div id="proxy-summary" class="proxy-summary">
             <span class="proxy-summary-label">
-              {isCodexSelected ? "账号状态" : "密钥状态"}
+              {isCodexSelected ? "帳號狀態" : "金鑰狀態"}
             </span>
             <span class="proxy-summary-group">
               <span
                 class="proxy-summary-cell proxy-summary-ok proxy-summary-num"
-                title="有效数量"
+                title="有效數量"
               >
                 {availableCount}
               </span>
               <span
                 class="proxy-summary-cell proxy-summary-fail proxy-summary-num"
-                title="无效数量"
+                title="無效數量"
               >
                 {disabledCount}
               </span>
@@ -916,7 +916,7 @@ export function ProxyTab({
                   disabled={isBusy || availableCount === 0}
                   onClick={() => handleBatch("active")}
                 >
-                  测试有效密钥
+                  測試有效金鑰
                 </button>
                 <button
                   id="proxy-test-disabled"
@@ -925,7 +925,7 @@ export function ProxyTab({
                   disabled={isBusy || disabledCount === 0}
                   onClick={() => handleBatch("disabled")}
                 >
-                  测试无效密钥
+                  測試無效金鑰
                 </button>
               </>
             )}
@@ -936,7 +936,7 @@ export function ProxyTab({
               disabled={isBusy || disabledCount === 0}
               onClick={handleRecover}
             >
-              {isCodexSelected ? "恢复所有账号" : "恢复所有密钥"}
+              {isCodexSelected ? "恢復所有帳號" : "恢復所有金鑰"}
             </button>
           </div>
         </div>
@@ -944,7 +944,7 @@ export function ProxyTab({
 
       {rawKeys.length === 0 ? (
         <div id="proxy-key-empty" class="state-card">
-          这个服务商没有密钥，请到「来源管理」补上。
+          這個供應商沒有金鑰，請到「來源管理」補上。
         </div>
       ) : (
         <>
@@ -974,14 +974,14 @@ export function ProxyTab({
                     {!isCodexSelected && (
                       <CopyButton
                         value={plainKey || mask}
-                        title="复制 KEY"
+                        title="複製 KEY"
                       />
                     )}
                   </div>
 
                   <div class="proxy-key-card-meta">
                     <span>
-                      失败{" "}
+                      失敗{" "}
                       <strong data-proxy-fail-count>
                         {Number(k.fail_count || 0)}
                       </strong>
@@ -1007,7 +1007,7 @@ export function ProxyTab({
                           disabled={isBusy}
                           onClick={() => handleTestKey(k.id)}
                         >
-                          测试
+                          測試
                         </button>
                       )}
                       <button
@@ -1017,7 +1017,7 @@ export function ProxyTab({
                         disabled={isBusy}
                         onClick={() => handleToggle(k.id, !k.disabled)}
                       >
-                        {k.disabled ? "恢复" : "禁用"}
+                        {k.disabled ? "恢復" : "禁用"}
                       </button>
                     </div>
                   </div>

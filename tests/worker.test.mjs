@@ -462,7 +462,7 @@ test("alias validation rejects bad formats and duplicates at save time", async (
     provider({ alias: "same" }),
   ]);
   assert.equal(dup.status, 400);
-  assert.match(dup.data.error, /重复/);
+  assert.match(dup.data.error, /重複/);
 });
 
 test("proxy password is independent from the admin password and accepts all three SDK headers", async () => {
@@ -997,8 +997,8 @@ test("a successful manual test clears fail_count and re-enables a disabled key",
   assert.equal(result.data.fail_count, 0);
 
   const [after] = await getKeyRows(env, fp);
-  assert.equal(after.disabled, false, "手动测试成功应立即解除禁用");
-  assert.equal(after.fail_count, 0, "手动测试成功应立即归零失败次数");
+  assert.equal(after.disabled, false, "手動測試成功應立即解除禁用");
+  assert.equal(after.fail_count, 0, "手動測試成功應立即歸零失敗次數");
 });
 
 test("the proxy test model is stored separately, not auto-borrowed", async () => {
@@ -1030,7 +1030,7 @@ test("the proxy test model is stored separately, not auto-borrowed", async () =>
     }),
   );
   assert.equal(noModel.status, 400);
-  assert.match(noModel.data.error, /测试模型/);
+  assert.match(noModel.data.error, /測試模型/);
 
   const saved = await postTestModel(env, fp, "probe-model");
   assert.equal(saved.status, 200);
@@ -1200,7 +1200,7 @@ test("duplicate (provider_type, api_base) is rejected at save time", async () =>
     provider({ provider_type: "openai", api_base: "https://dup.example/v1/", keys: "k2" }),
   ]);
   assert.equal(res.status, 400);
-  assert.match(res.data.error, /重复/);
+  assert.match(res.data.error, /重複/);
 
   // Same api_base with a different provider_type is allowed.
   const diffType = await postSettings(env, [
@@ -1210,7 +1210,7 @@ test("duplicate (provider_type, api_base) is rejected at save time", async () =>
   assert.equal(diffType.status, 200);
 });
 
-test("dead keys view follows 来源管理: removed key or deleted provider disappears with no stored copy", async () => {
+test("dead keys view follows 來源管理: removed key or deleted provider disappears with no stored copy", async () => {
   const env = makeEnv();
   const base = `${upstreamBase()}/prune/v1`;
   const p = provider({ api_base: base, keys: "sk-dead1\nsk-dead2\nsk-good1" });
@@ -1247,7 +1247,7 @@ test("dead keys view follows 来源管理: removed key or deleted provider disap
     assert.equal(r.id, `${fp}:${r.api_key}`);
   }
 
-  // Remove sk-dead1 in 来源管理 -> the view hides it immediately; sk-dead2 keeps its detail.
+  // Remove sk-dead1 in 來源管理 -> the view hides it immediately; sk-dead2 keeps its detail.
   const editRes = await postSettings(env, [{ ...p, keys: "sk-dead2\nsk-good1" }]);
   assert.equal(editRes.status, 200);
   const dkAfterEdit = await asJson(
@@ -1362,7 +1362,7 @@ test("dead keys view re-derives on every upload: recovery, code change, and unco
   assert.equal(noAuth.status, 401);
 });
 
-test("dead key 失效时间 is the first day the key was recorded dead, not the latest upload", async () => {
+test("dead key 失效時間 is the first day the key was recorded dead, not the latest upload", async () => {
   const env = makeEnv();
   const base = `${upstreamBase()}/since/v1`;
   const p = provider({ api_base: base, keys: "sk-a\nsk-b\nsk-c" });
@@ -1979,14 +1979,14 @@ test("settings enforce extra_body valid JSON, valid headers, and max_concurrency
     }),
   ]);
   assert.equal(badHeaderRes.status, 400);
-  assert.match(badHeaderRes.data.error, /请求头名称不合法/);
+  assert.match(badHeaderRes.data.error, /請求標頭名稱不合法/);
 
   // Invalid max_concurrency (< 1 or > 200 or not integer)
   const badConcurrencyRes = await postSettings(env, [
     provider({ alias: "bad-concurrency", max_concurrency: 250 }),
   ]);
   assert.equal(badConcurrencyRes.status, 400);
-  assert.match(badConcurrencyRes.data.error, /max_concurrency 必须是 1 到 200 之间的正整数/);
+  assert.match(badConcurrencyRes.data.error, /max_concurrency 必須是 1 到 200 之間的正整數/);
 
   // Valid settings with extra_body, headers, and max_concurrency
   const okRes = await postSettings(env, [
@@ -3499,7 +3499,7 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(first.data.ok, true);
   assert.equal(first.data.imported, 1);
 
-  // 同 account_id 重复导入：去重 upsert，不新增行
+  // 同 account_id 重複匯入：去重 upsert，不新增行
   const again = await importCpa(env, [cpaItem({ email: "updated@example.com" })]);
   assert.equal(again.data.imported, 1);
 
@@ -3514,7 +3514,7 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(a.enabled, true);
   assert.ok(a.last_refresh_at > 0);
   assert.equal("expires_at" in a, false);
-  // 列表不得泄漏任何明文 token
+  // 列表不得洩漏任何明文 token
   assert.equal("access_token" in a, false);
   assert.equal("refresh_token" in a, false);
   assert.equal("id_token" in a, false);
@@ -3523,7 +3523,7 @@ test("codex import accepts CPA JSON (single or array), dedupes by account_id, an
   assert.equal(bad.data.imported, 0);
   assert.equal(bad.data.errors.length, 2);
 
-  // 匯出：单笔回传物件，欄位對齊 CPA 格式
+  // 匯出：單筆回傳物件，欄位對齊 CPA 格式
   const exportRes = await request(env, "/api/codex/export", {
     headers: adminHeaders(),
   });
@@ -3548,7 +3548,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(list.length, 2);
   const [a, b] = list;
 
-  // 批次停用 a（来源管理总开关：GHA 不再巡检，不进入轮询转发）
+  // 批次停用 a（來源管理總開關：GHA 不再巡檢，不進入輪詢轉發）
   const off = await asJson(
     await request(env, "/api/codex/accounts/enabled", {
       method: "POST",
@@ -3558,7 +3558,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   );
   assert.equal(off.data.ok, true);
 
-  // 本地代理遇 429：只标 proxy_disabled=true + fail_count=1，不动来源管理的 enabled
+  // 本機代理遇 429：只標 proxy_disabled=true + fail_count=1，不動來源管理的 enabled
   const status = await asJson(
     await request(env, "/api/codex/status", {
       method: "POST",
@@ -3591,7 +3591,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   );
   assert.equal(status.data.ok, true);
 
-  // sync 只回 enabled=1 帐号，附完整 token 与 proxy_disabled / fail_count 状态
+  // sync 只回 enabled=1 帳號，附完整 token 與 proxy_disabled / fail_count 狀態
   const sync = (await asJson(
     await request(env, "/api/codex/sync", { headers: adminHeaders() }),
   )).data;
@@ -3604,7 +3604,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(sync.accounts[0].last_used_at, 1765000123000);
   assert.deepEqual(sync.accounts[0].usage.windows[0].name, "primary");
 
-  // GHA 巡检成功（recover_if_ok: true）→ 自动恢复 proxy_disabled=false, fail_count=0
+  // GHA 巡檢成功（recover_if_ok: true）→ 自動恢復 proxy_disabled=false, fail_count=0
   await request(env, "/api/codex/status", {
     method: "POST",
     headers: adminHeaders(),
@@ -3619,7 +3619,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(recoveredByGha.proxy_disabled, false);
   assert.equal(recoveredByGha.fail_count, 0);
 
-  // GHA 巡检失败（不带 recover_if_ok）→ 绝不禁用 proxy_disabled 也不改 enabled
+  // GHA 巡檢失敗（不帶 recover_if_ok）→ 絕不禁用 proxy_disabled 也不改 enabled
   await request(env, "/api/codex/status", {
     method: "POST",
     headers: adminHeaders(),
@@ -3634,7 +3634,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(afterGhaFail.proxy_disabled, false);
   assert.equal(afterGhaFail.usage_error, "502 bad gateway");
 
-  // 轮询转发手动单卡禁用 + 一键恢复全部
+  // 輪詢轉發手動單卡禁用 + 一鍵恢復全部
   const manualDis = await asJson(
     await request(env, "/api/codex/proxy/disable", {
       method: "POST",
@@ -3661,7 +3661,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(afterRecAll.proxy_disabled, false);
   assert.equal(afterRecAll.fail_count, 0);
 
-  // 保留别名 "codex" 在一般 API Key 供应商设定中被拦截
+  // 保留別名 "codex" 在一般 API Key 供應商設定中被攔截
   const reservedAliasRes = await postSettings(env, [
     {
       provider_type: "openai",
@@ -3675,7 +3675,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(reservedAliasRes.status, 400);
   assert.match(reservedAliasRes.data.error, /保留/);
 
-  // Codex 本地端口与巡检测试模型设定：合法值保存成功，越界端口被拦截，sync 带出 test_model
+  // Codex 本機連接埠與巡檢測試模型設定：合法值儲存成功，越界連接埠被攔截，sync 帶出 test_model
   const badPort = await postSettings(env, [], { codex_local_port: 70000 });
   assert.equal(badPort.status, 400);
   const okPort = await postSettings(env, [], {
@@ -3693,7 +3693,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   )).data;
   assert.equal(syncModel.test_model, "gpt-5.4-mini");
 
-  // 批次删除
+  // 批次刪除
   const del = await asJson(
     await request(env, "/api/codex/accounts/delete", {
       method: "POST",
@@ -3728,7 +3728,7 @@ test("codex refresh returns current credentials when still valid and rotates via
         { status: 200, headers: { "Content-Type": "application/json" } },
       ),
     async (calls) => {
-      // 仍有效：直接回传现有凭证，不打 token endpoint
+      // 仍有效：直接回傳現有憑證，不打 token endpoint
       const fresh = await asJson(
         await request(env, `/api/codex/accounts/${id}/refresh`, {
           method: "POST",
@@ -3739,7 +3739,7 @@ test("codex refresh returns current credentials when still valid and rotates via
       assert.equal(fresh.data.account.access_token, "old-access-token");
       assert.equal(calls.length, 0);
 
-      // force=true 视为过期：走云端集中刷新并写回
+      // force=true 視為過期：走雲端集中更新並寫回
       const forced = await asJson(
         await request(env, `/api/codex/accounts/${id}/refresh`, {
           method: "POST",
@@ -3757,7 +3757,7 @@ test("codex refresh returns current credentials when still valid and rotates via
       assert.ok(form.includes("scope=openid+profile+email"));
       assert.ok(form.includes("client_id=app_EMoamEEZ73f0CkXaXp7hrann"));
 
-      // 刷新后的新凭证已写回 D1，且未过期时不再打上游
+      // 更新後的新憑證已寫回 D1，且未過期時不再打上游
       const sync = (await asJson(
         await request(env, "/api/codex/sync", { headers: adminHeaders() }),
       )).data;
@@ -3809,7 +3809,7 @@ test("codex refresh polls briefly when the lease is held and returns the latest 
   )).data.accounts;
   const id = list[0].id;
 
-  // 模拟另一端持有 20 秒租约
+  // 模擬另一端持有 20 秒租約
   const db = env.DB;
   await db
     .prepare("UPDATE codex_accounts SET refreshing_until = ? WHERE id = ?")
@@ -3960,7 +3960,7 @@ test("codex logs writes into proxy_logs with alias=codex and sanitized payloads"
   const detail = await asJson(
     await request(env, `/api/proxy/logs?id=${log.id}`, { headers: adminHeaders() }),
   );
-  // api_key 存放帐号 Email：Codex 列表与详情均直接显示帐号，且自动解析上游地址
+  // api_key 存放帳號 Email：Codex 列表與詳情均直接顯示帳號，且自動解析上游地址
   assert.equal(log.key_masked, "user@example.com");
   assert.equal(detail.data.log.api_key, "user@example.com");
   assert.equal(

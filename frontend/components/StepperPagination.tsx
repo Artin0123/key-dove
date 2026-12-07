@@ -84,8 +84,8 @@ export function StepperPagination({
       <button
         type="button"
         class="btn btn-secondary btn-sm proxy-page-btn"
-        aria-label={isDirty ? "取消" : "上一页"}
-        title={isDirty ? "取消" : "上一页"}
+        aria-label={isDirty ? "取消" : "上一頁"}
+        title={isDirty ? "取消" : "上一頁"}
         disabled={!isDirty && currentPage <= 1}
         onClick={handlePrevOrCancel}
       >
@@ -99,7 +99,7 @@ export function StepperPagination({
           maxLength={3}
           class="proxy-page-input"
           value={currentInput}
-          aria-label="页码"
+          aria-label="頁碼"
           onInput={(e) => {
             const cleaned = (e.target as HTMLInputElement).value
               .replace(/\D+/g, "")
@@ -130,8 +130,8 @@ export function StepperPagination({
       <button
         type="button"
         class="btn btn-secondary btn-sm proxy-page-btn"
-        aria-label={isDirty ? "前往" : "下一页"}
-        title={isDirty ? "前往" : "下一页"}
+        aria-label={isDirty ? "前往" : "下一頁"}
+        title={isDirty ? "前往" : "下一頁"}
         disabled={
           isDirty
             ? !raw || !Number.isInteger(parsed)

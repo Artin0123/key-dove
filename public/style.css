@@ -307,9 +307,9 @@ a:focus-visible,
     padding: 0.65rem 1.25rem;
     font-size: var(--text-sm);
     font-family: var(--font);
-    /* 常驻粗体：雅黑 Regular 的「效」等字形墨迹天生略高于相邻字，
-     * 在 125%/150% 缩放的分数像素下会现形 1px 跳升；Bold 轮廓等高
-     * 不会。未选／选中改以颜色与背景区分。 */
+    /* 常駐粗體：雅黑 Regular 的「效」等字形墨跡天生略高於相鄰字，
+     * 在 125%/150% 縮放的分數畫素下會現形 1px 跳升；Bold 輪廓等高
+     * 不會。未選／選中改以顏色與背景區分。 */
     font-weight: 600;
     cursor: pointer;
     border-radius: var(--radius-sm);
@@ -543,10 +543,10 @@ a:focus-visible,
     background: var(--bg-3);
 }
 
-/* 失效密钥／请求记录不再用内部滚动轴：换页钮位于表格下方（靠右对齐，
- * 每页最多 10 笔），容器只在窄屏时保留横向滑动。末页不满时只显示实际
- * 列，表格与换页钮之间由 .table-pager-spacer（组件内量测高度差）补足
- * 留白，换页钮位置与满页完全一致。 */
+/* 失效金鑰／請求紀錄不再用內部捲軸：換頁鈕位於表格下方（靠右對齊，
+ * 每頁最多 10 筆），容器只在窄螢幕時保留橫向捲動。末頁不滿時只顯示實際
+ * 列，表格與換頁鈕之間由 .table-pager-spacer（元件內量測高度差）補足
+ * 留白，換頁鈕位置與滿頁完全一致。 */
 .table-pager {
     display: flex;
     justify-content: flex-end;
@@ -570,8 +570,8 @@ a:focus-visible,
     font-size: var(--text-sm);
 }
 
-/* 没有 column-gap。栏与栏之间的视觉间隔 = 本格 padding-right + 下一格 padding-left。
- * 预设左右各 1rem，所以相邻两栏文字之间是 2rem，不是另有一份「栏间距」。 */
+/* 沒有 column-gap。欄與欄之間的視覺間隔 = 本格 padding-right + 下一格 padding-left。
+ * 預設左右各 1rem，所以相鄰兩欄文字之間是 2rem，不是另有一份「欄間距」。 */
 .data-table th {
     background: var(--bg-3);
     padding: 0.65rem 1rem;
@@ -606,9 +606,9 @@ a:focus-visible,
 }
 
 /* Empty still occupies width so toggling ▲/▼ does not shift columns.
- * 编号栏内容区要能放下：label + margin-left + width。
- * 看起来偏低：▲ 的墨水在字框里偏下，vertical-align:middle 对的又是拉丁 x-height
- * 中线，中文「编号」视觉中心更高。往上挪用 transform（负值往上），不要改 padding。 */
+ * 編號欄內容區要能放下：label + margin-left + width。
+ * 看起來偏低：▲ 的墨水在字框裡偏下，vertical-align:middle 對的又是拉丁 x-height
+ * 中線，中文「編號」視覺中心更高。往上挪用 transform（負值往上），不要改 padding。 */
 .sort-indicator {
     display: inline-block;
     width: 1rem;

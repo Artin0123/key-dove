@@ -25,7 +25,7 @@ export function CodexModeSwitch({
     <div
       class={`codex-mode-switch${disabled ? " codex-mode-switch--disabled" : ""}`}
       role="tablist"
-      aria-label="模式切换"
+      aria-label="模式切換"
     >
       <button
         key="apikey"
@@ -47,7 +47,7 @@ export function CodexModeSwitch({
         class={`codex-mode-btn ${mode === "codex" ? "active" : ""}`}
         onClick={() => !disabled && onChange("codex")}
       >
-        Codex 账号
+        Codex 帳號
       </button>
     </div>
   );
@@ -93,7 +93,7 @@ function formatRelativeSeconds(
     return { value: String(Math.ceil(secs / 86400)).padStart(2, " "), unit: "天" };
   }
   if (secs >= 3600) {
-    return { value: String(Math.ceil(secs / 3600)).padStart(2, " "), unit: "时" };
+    return { value: String(Math.ceil(secs / 3600)).padStart(2, " "), unit: "時" };
   }
   return {
     value: String(Math.max(1, Math.ceil(secs / 60))).padStart(2, " "),
@@ -126,7 +126,7 @@ function formatResetInfo(
   };
 }
 
-/** 拆出数字状态码与干净讯息（去掉上游冗长前缀） */
+/** 拆出數字狀態碼與乾淨訊息（去掉上游冗長字首） */
 function parseResultError(
   raw: string,
   fallbackStatus?: number | null,
@@ -169,7 +169,7 @@ function formatCodexDetail(a: CodexAccount): CodexDetailView | null {
         lastRun.upstream_error ||
         lastRun.reason ||
         usageError ||
-        "未知错误"
+        "未知錯誤"
       ).trim();
       const parsed = parseResultError(raw, lastRun.http_status);
       const copyValue = [parsed.code, parsed.message].filter(Boolean).join(" ");
@@ -215,7 +215,7 @@ function formatCodexDetail(a: CodexAccount): CodexDetailView | null {
           : 200,
       );
       const rawReason = (lastRun.reason || "").trim();
-      const message = /^窗口\s+\S+$/.test(rawReason) ? "" : rawReason;
+      const message = /^視窗\s+\S+$/.test(rawReason) ? "" : rawReason;
       return {
         tone: "ok",
         code,
@@ -240,7 +240,7 @@ function formatCodexDetail(a: CodexAccount): CodexDetailView | null {
       return {
         tone: "muted",
         code: "",
-        message: (lastRun.reason || "").trim() || "已跳过",
+        message: (lastRun.reason || "").trim() || "已跳過",
         copyValue: "",
       };
     }
@@ -285,7 +285,7 @@ function usageRows(a: CodexAccount) {
   return rows;
 }
 
-// ── 来源管理 → Codex 账号视图 ────────────────────────────────────────────────
+// ── 來源管理 → Codex 帳號檢視 ────────────────────────────────────────────────
 
 const DEFAULT_CODEX_TEST_MODEL = "gpt-6-luna";
 
@@ -321,10 +321,10 @@ export function CodexSourcesView({
     if (next === savedModel || !onSaveTestModel) return;
     try {
       await onSaveTestModel(next);
-      onToast(`已保存测试模型 ${next}`, { type: "ok" });
+      onToast(`已儲存測試模型 ${next}`, { type: "ok" });
     } catch (err: any) {
       setModelDraft(savedModel);
-      onToast(err?.message || "保存测试模型失败", { type: "fail" });
+      onToast(err?.message || "儲存測試模型失敗", { type: "fail" });
     }
   };
 
@@ -348,19 +348,19 @@ export function CodexSourcesView({
       if (res?.ok) {
         if (Array.isArray(res.errors) && res.errors.length) {
           onToast(
-            `已导入 ${res.imported} 个，失败 ${res.errors.length} 个：${res.errors[0].error}`,
+            `已匯入 ${res.imported} 個，失敗 ${res.errors.length} 個：${res.errors[0].error}`,
             { type: "fail" },
           );
         } else {
-          onToast(`已导入 ${res.imported} 个 Codex 账号`, { type: "ok" });
+          onToast(`已匯入 ${res.imported} 個 Codex 帳號`, { type: "ok" });
         }
         setSelected(new Set());
         await onReload();
       } else {
-        onToast(res?.error || "导入失败", { type: "fail" });
+        onToast(res?.error || "匯入失敗", { type: "fail" });
       }
     } catch (err: any) {
-      onToast(`导入失败：${err?.message || "无效的 JSON"}`, { type: "fail" });
+      onToast(`匯入失敗：${err?.message || "無效的 JSON"}`, { type: "fail" });
     }
   };
 
@@ -381,7 +381,7 @@ export function CodexSourcesView({
       link.click();
       URL.revokeObjectURL(url);
     } catch (err: any) {
-      onToast(`导出失败：${err?.message || err}`, { type: "fail" });
+      onToast(`匯出失敗：${err?.message || err}`, { type: "fail" });
     }
   };
 
@@ -396,25 +396,25 @@ export function CodexSourcesView({
         setSelected(new Set());
         await onReload();
       } else {
-        onToast(res?.error || "操作失败", { type: "fail" });
+        onToast(res?.error || "操作失敗", { type: "fail" });
       }
     } catch (err: any) {
-      onToast(err?.message || "操作失败", { type: "fail" });
+      onToast(err?.message || "操作失敗", { type: "fail" });
     }
   };
 
   const handleDeleteOne = (a: CodexAccount) => {
     const label = a.email || a.account_id || a.id;
-    if (!confirm(`确定删除 Codex 账号「${label}」？`)) return;
-    handleBatch(() => api.codexDeleteAccounts([a.id]), `已删除 ${label}`);
+    if (!confirm(`確定刪除 Codex 帳號「${label}」？`)) return;
+    handleBatch(() => api.codexDeleteAccounts([a.id]), `已刪除 ${label}`);
   };
 
   return (
     <>
       <div class="panel-head">
         <div>
-          <h2>来源管理</h2>
-          <p class="muted">管理 Codex 账号凭证与启用状态。</p>
+          <h2>來源管理</h2>
+          <p class="muted">管理 Codex 帳號憑證與啟用狀態。</p>
         </div>
         <div class="panel-head-actions">
           <input
@@ -436,11 +436,11 @@ export function CodexSourcesView({
             onClick={() =>
               handleBatch(
                 () => api.codexSetEnabled(selectedIds, true),
-                "已启用选中账号",
+                "已啟用選中帳號",
               )
             }
           >
-            启用选中
+            啟用選中
           </button>
           <button
             id="codex-disable-btn"
@@ -450,11 +450,11 @@ export function CodexSourcesView({
             onClick={() =>
               handleBatch(
                 () => api.codexSetEnabled(selectedIds, false),
-                "已停用选中账号",
+                "已停用選中帳號",
               )
             }
           >
-            停用选中
+            停用選中
           </button>
           <button
             id="codex-import-btn"
@@ -463,7 +463,7 @@ export function CodexSourcesView({
             title="CPA 格式 (.json)"
             onClick={() => fileInputRef.current?.click()}
           >
-            导入账号
+            匯入帳號
           </button>
         </div>
       </div>
@@ -472,7 +472,7 @@ export function CodexSourcesView({
         <div class="proxy-toolbar-row proxy-toolbar-row--model">
           <div class="proxy-model-group">
             <label class="proxy-model-label" for="codex-test-model">
-              测试模型
+              測試模型
             </label>
             <input
               id="codex-test-model"
@@ -501,7 +501,7 @@ export function CodexSourcesView({
               disabled={accounts.length === 0}
               onClick={handleExportAll}
             >
-              全部导出
+              全部匯出
             </button>
           </div>
         </div>
@@ -509,7 +509,7 @@ export function CodexSourcesView({
 
       {!loaded ? null : accounts.length === 0 ? (
         <div id="codex-empty" class="state-card">
-          尚未导入任何 Codex 账号，点击「导入账号」开始。
+          尚未匯入任何 Codex 帳號，點選「匯入帳號」開始。
         </div>
       ) : (
         <div id="codex-card-grid" class="provider-grid">
@@ -522,7 +522,7 @@ export function CodexSourcesView({
                 class={`provider-card${a.enabled ? "" : " provider-card--disabled"}${isSelected ? " provider-card--selected" : ""}`}
               >
                 <div class="provider-card-header">
-                  <label class="provider-card-select" title="选中以批量操作">
+                  <label class="provider-card-select" title="選中以批次操作">
                     <input
                       type="checkbox"
                       checked={isSelected}
@@ -540,7 +540,7 @@ export function CodexSourcesView({
                       class="btn btn-danger btn-sm"
                       onClick={() => handleDeleteOne(a)}
                     >
-                      删除
+                      刪除
                     </button>
                   </div>
                 </div>
@@ -555,7 +555,7 @@ export function CodexSourcesView({
                   )}
                   <span class="provider-card-counts">
                     <span>
-                      上次刷新{" "}
+                      上次更新{" "}
                       <strong>
                         {a.last_refresh_at
                           ? formatLocalDateTime(a.last_refresh_at)
@@ -573,7 +573,7 @@ export function CodexSourcesView({
   );
 }
 
-// ── 测试结果 → Codex 账号巡检视图 ────────────────────────────────────────────
+// ── 測試結果 → Codex 帳號巡檢檢視 ────────────────────────────────────────────
 
 export interface CodexResultsViewProps {
   accounts: CodexAccount[];
@@ -586,7 +586,7 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
   if (accounts.length === 0) {
     return (
       <div id="codex-results-empty" class="state-card">
-        尚无 Codex 账号巡检记录，请先在「来源管理」导入账号。
+        尚無 Codex 帳號巡檢紀錄，請先在「來源管理」匯入帳號。
       </div>
     );
   }
@@ -600,16 +600,16 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
               Email
             </th>
             <th scope="col" class="codex-usage-col">
-              额度
+              額度
             </th>
             <th scope="col" class="codex-reset-col">
-              重置时间
+              重設時間
             </th>
             <th scope="col" class="codex-updated-col">
               上次更新
             </th>
             <th scope="col" class="codex-detail-col">
-              详情
+              詳情
             </th>
           </tr>
         </thead>
@@ -720,7 +720,7 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
                       {detail.tone !== "muted" && detail.message && detail.copyValue && (
                         <CopyButton
                           value={detail.copyValue}
-                          title="复制详情"
+                          title="複製詳情"
                         />
                       )}
                     </div>

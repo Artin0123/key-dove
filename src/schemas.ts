@@ -92,11 +92,11 @@ export const postSettingsBodySchema = z.object({
 export const codexIdsSchema = z.object({
   ids: z
     .array(z.string().min(1))
-    .min(1, "ids 不能为空"),
+    .min(1, "ids 不能為空"),
 });
 
 export const codexEnabledSchema = z.object({
-  ids: z.array(z.string().min(1)).min(1, "ids 不能为空"),
+  ids: z.array(z.string().min(1)).min(1, "ids 不能為空"),
   enabled: z.boolean(),
 });
 
@@ -127,7 +127,7 @@ export const codexStatusUpdateSchema = z.object({
 export const codexStatusSchema = z.object({
   updates: z
     .array(codexStatusUpdateSchema)
-    .min(1, "updates 不能为空"),
+    .min(1, "updates 不能為空"),
 });
 
 export const codexLogsSchema = z.object({
@@ -136,7 +136,7 @@ export const codexLogsSchema = z.object({
   path: z.string().min(1, "Missing path"),
   model: z.string().nullable().optional(),
   stream: z.boolean().optional(),
-  status: z.number().int("status 必须是整数"),
+  status: z.number().int("status 必須是整數"),
   ttfb_ms: z.number().nullable().optional(),
   duration_ms: z.number().nullable().optional(),
   account_id: z.string().nullable().optional(),

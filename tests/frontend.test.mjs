@@ -209,10 +209,10 @@ test("async tab loaders guard stale requests and proxy batch keeps key order", (
 });
 
 test("dead keys provider labels, responsive key masking, and flat desktop select rules stay intact", () => {
-  assert.ok(!html.includes("供应商域名"), "index.html should use 供应商 instead of 供应商域名");
-  assert.ok(!html.includes("域名供应商"), "index.html should use 供应商 instead of 域名供应商");
-  assert.ok(!frontendAll.includes("域名供应商"), "frontend should use 供应商 instead of 域名供应商");
-  assert.ok(!frontendAll.includes("全部域名"), "frontend should use 全部供应商 instead of 全部域名");
+  assert.ok(!html.includes("供應商網域"), "index.html should use 供應商 instead of 供應商網域");
+  assert.ok(!html.includes("網域供應商"), "index.html should use 供應商 instead of 網域供應商");
+  assert.ok(!frontendAll.includes("網域供應商"), "frontend should use 供應商 instead of 網域供應商");
+  assert.ok(!frontendAll.includes("全部網域"), "frontend should use 全部供應商 instead of 全部網域");
 
   assert.equal(typeof maskKeyMobile, "function");
   assert.equal(maskKeyMobile("1234567"), "1234567");
@@ -322,7 +322,7 @@ test("Batch 3 removes refresh buttons, checkpoint bars, avg TTFT, and unifies co
   assert.ok(readFrontend("components/ProxyTab.tsx").includes('id="proxy-url-copy"'), "ProxyTab missing #proxy-url-copy");
   assert.ok(css.includes(".proxy-url-wrap"), "style.css missing .proxy-url-wrap");
   assert.ok(css.includes(".results-title-row"), "style.css missing .results-title-row");
-  for (const deadToken of ["hasUsableCheckpoint", "renderCheckpointBar", "copyProxyUrl", "avg TTFT", "一键复制"]) {
+  for (const deadToken of ["hasUsableCheckpoint", "renderCheckpointBar", "copyProxyUrl", "avg TTFT", "一鍵複製"]) {
     assert.ok(!bundle.includes(deadToken), `bundle still contains ${deadToken}`);
   }
   assert.ok(!css.includes(".checkpoint-bar"), "style.css still contains .checkpoint-bar");
@@ -336,9 +336,9 @@ test("review fixes keep confirm labels fp-aware, URLs http(s)-guarded, and remov
 
 test("editor modal marks required fields, places error left of save button, and portals info tooltip above select menu", () => {
   const editorSrc = readFrontend("components/EditorDialog.tsx");
-  assert.match(editorSrc, /接口格式/);
+  assert.match(editorSrc, /介面格式/);
   assert.match(editorSrc, /API Base URL/);
-  assert.match(editorSrc, /测试路径/);
+  assert.match(editorSrc, /測試路徑/);
   assert.match(editorSrc, /API Keys/);
   assert.match(editorSrc, /模型/);
   assert.match(editorSrc, /modal-footer-error/);
@@ -383,9 +383,9 @@ test("dead keys host menu uses Name - Format, date filters stay empty, proxy sum
   const proxyTabSrc = readFrontend("components/ProxyTab.tsx");
   assert.match(
     proxyTabSrc,
-    /密钥自动轮用，连续失败达门槛后禁用；Codex 账号按额度切换，耗尽或连败达门槛后禁用。/,
+    /金鑰自動輪用，連續失敗達門檻後禁用；Codex 帳號按額度切換，耗盡或連敗達門檻後禁用。/,
   );
-  assert.match(proxyTabSrc, /测试模型/);
+  assert.match(proxyTabSrc, /測試模型/);
 });
 
 test("editor deduplicates keys/models keeping first occurrence, results CTA updated, KV hides proxy UI, and settings fields reordered with secret controls", () => {
@@ -394,7 +394,7 @@ test("editor deduplicates keys/models keeping first occurrence, results CTA upda
   const mainSrc = readFrontend("main.tsx");
   assert.match(mainSrc, /isKvMode/);
   assert.match(mainSrc, /!isKvMode &&/);
-  assert.match(readFrontend("components/ResultsTab.tsx"), /立即执行 \/ 查看记录/);
+  assert.match(readFrontend("components/ResultsTab.tsx"), /立即執行 \/ 檢視紀錄/);
 });
 
 test("proxy hides providers without alias, runs batch probes in parallel with single test-commit, and styles select scrollbar", () => {
@@ -406,15 +406,15 @@ test("proxy hides providers without alias, runs batch probes in parallel with si
   assert.match(readFrontend("components/EditorDialog.tsx"), /<option value="google">google<\/option>/);
 });
 
-test("5th navbar tab 请求记录, live per-second proxyTimeLabel, stateSeq polling, api_base URL guard, and mock.json fp alignment", () => {
-  assert.match(readFrontend("main.tsx"), /请求记录/);
+test("5th navbar tab 請求紀錄, live per-second proxyTimeLabel, stateSeq polling, api_base URL guard, and mock.json fp alignment", () => {
+  assert.match(readFrontend("main.tsx"), /請求紀錄/);
   const now = Date.now();
-  assert.equal(proxyTimeLabel(null), "从未");
+  assert.equal(proxyTimeLabel(null), "從未");
   assert.equal(proxyTimeLabel(now, now), "1 秒前");
   assert.equal(proxyTimeLabel(now - 7000, now), "7 秒前");
   assert.equal(proxyTimeLabel(now - 59000, now), "59 秒前");
-  assert.equal(proxyTimeLabel(now - 61000, now), "1 分钟前");
-  assert.equal(proxyTimeLabel(now - 3700_000, now), "1 小时前");
+  assert.equal(proxyTimeLabel(now - 61000, now), "1 分鐘前");
+  assert.equal(proxyTimeLabel(now - 3700_000, now), "1 小時前");
 
   const mockJson = JSON.parse(read("mock.json"));
   assert.equal("ai_gateway_logs_url" in mockJson.settings, false);
@@ -430,12 +430,12 @@ test("5th navbar tab 请求记录, live per-second proxyTimeLabel, stateSeq poll
   assert.ok(Array.isArray(mockJson.proxy_logs) && mockJson.proxy_logs.length >= 3);
 });
 
-test("rename 来源管理, results mono (none) + line numbers + 6/3 key masking, extra body blur format, and keys search next/counter", () => {
-  assert.doesNotMatch(html, /来源设定|來源設定/);
-  assert.doesNotMatch(bundle, /来源设定|來源設定/);
-  assert.doesNotMatch(css, /来源设定|來源設定/);
-  assert.doesNotMatch(worker, /来源设定|來源設定/);
-  assert.match(readFrontend("components/ConfigTab.tsx"), /<h2>来源管理<\/h2>/);
+test("rename 來源管理, results mono (none) + line numbers + 6/3 key masking, extra body blur format, and keys search next/counter", () => {
+  assert.doesNotMatch(html, /來源設定|來源設定/);
+  assert.doesNotMatch(bundle, /來源設定|來源設定/);
+  assert.doesNotMatch(css, /來源設定|來源設定/);
+  assert.doesNotMatch(worker, /來源設定|來源設定/);
+  assert.match(readFrontend("components/ConfigTab.tsx"), /<h2>來源管理<\/h2>/);
 
   assert.deepEqual(findKeysMatches("sk-aaa\nsk-bbb\nsk-AAA-2", "aaa"), [
     { start: 3, end: 6 },
@@ -559,10 +559,10 @@ test("ConfigTab renders string keys/models and respects enabled !== false", () =
   const text = textOf(root);
   assert.ok(text.includes("oa-test"));
   assert.ok(text.includes("gemini-test"));
-  assert.ok(text.includes("个 Key"));
+  assert.ok(text.includes("個 Key"));
   assert.ok(text.includes("已停用"));
-  assert.ok(text.includes("停用选中"));
-  assert.ok(text.includes("启用选中"));
+  assert.ok(text.includes("停用選中"));
+  assert.ok(text.includes("啟用選中"));
 });
 
 test("EditorDialog handles string keys and models without TypeError", () => {
@@ -636,7 +636,7 @@ test("ProxyTab displays k.masked and relative proxyTimeLabel from backend state"
   assert.ok(text.includes("sk-mask***111"), "must display masked key for active key");
   assert.ok(text.includes("sk-mask***222"), "must display masked key for disabled key");
   assert.ok(text.includes("10 秒前"), "must display relative time label");
-  assert.ok(text.includes("从未"), "must display '从未' for null last_used_at");
+  assert.ok(text.includes("從未"), "must display '從未' for null last_used_at");
 });
 
 test("DeadKeysTab displays expired_at/created_at timestamp without defaulting to dash", () => {
@@ -679,7 +679,7 @@ test("DeadKeysTab displays expired_at/created_at timestamp without defaulting to
   const text = textOf(root);
   assert.ok(text.includes("401"));
   assert.ok(text.includes("2026/11/29 12:34:56"));
-  assert.ok(!text.includes("确认删除") && !text.includes("删除密钥"), "no delete UI in read-only tab");
+  assert.ok(!text.includes("確認刪除") && !text.includes("刪除金鑰"), "no delete UI in read-only tab");
 });
 
 test("dead keys and logs tables paginate at 10 rows per page with the pager below the table", () => {
@@ -764,10 +764,10 @@ test("dead keys and logs tables paginate at 10 rows per page with the pager belo
 });
 
 test("internal page changes rely on the browser's natural scroll; only tab switches pull to top", () => {
-  // 換頁重繪不干预工作区滚动：等高满页浏览器自然保持位置，短末页自然 clamp；
-  // 之前观察到的跳变是程式化点击画面外按钮触发 focus 卷动的假象，真实
-  // 用户点击时换页钮必在可视区内，不会发生。任何 scrollTop 写入只允许出现在
-  // 顶部分页切换（main.tsx handleTabChange）与回到顶部按钮。
+  // 換頁重繪不干預工作區捲動：等高滿頁瀏覽器自然保持位置，短末頁自然 clamp；
+  // 之前觀察到的跳變是程式化點選畫面外按鈕觸發 focus 捲動的假象，真實
+  // 使用者點選時換頁鈕必在可視區內，不會發生。任何 scrollTop 寫入只允許出現在
+  // 頂部分頁切換（main.tsx handleTabChange）與回到頂部按鈕。
   for (const name of ["DeadKeysTab", "LogsTab", "ProxyTab"]) {
     const src = readFrontend(`components/${name}.tsx`);
     assert.ok(!src.includes("useWorkspaceScroll"), `${name} must not manipulate scroll on page change`);
@@ -858,8 +858,8 @@ test("LogsTab renders request records and detail modal", () => {
   assert.ok(text.includes("200"));
   assert.ok(text.includes("gpt-4o"));
   assert.ok(text.includes("sk-tes***456"));
-  assert.ok(text.includes("9990 笔"));
-  assert.ok(!text.includes("每页 20 笔"));
+  assert.ok(text.includes("9990 筆"));
+  assert.ok(!text.includes("每頁 20 筆"));
 });
 
 test("ProxyTab keeps batch actions above the grid and pagination below it only on 10+ keys", () => {
@@ -902,9 +902,9 @@ test("ProxyTab keeps batch actions above the grid and pagination below it only o
   );
 
   const text = textOf(root);
-  assert.ok(text.includes("测试有效密钥"));
-  assert.ok(text.includes("测试无效密钥"));
-  assert.ok(text.includes("恢复所有密钥"));
+  assert.ok(text.includes("測試有效金鑰"));
+  assert.ok(text.includes("測試無效金鑰"));
+  assert.ok(text.includes("恢復所有金鑰"));
   assert.ok(
     findNodes(root, (n) => n.attributes?.id === "proxy-pagination")[0],
     "10 keys must render the pager below the key grid",
@@ -951,11 +951,11 @@ test("CSS scrollbar stability, status code typography, proxy action styles, and 
   assert.doesNotMatch(proxyCss, /proxy-key-card--filler/, "no filler-card styles: the short last page shows only real cards");
 
   // 4. Editor upper limits and deletion confirmation
-  assert.match(editorSrc, /最多只能保存 999 个 API Key/);
-  assert.match(editorSrc, /最多只能保存 999 个模型/);
+  assert.match(editorSrc, /最多隻能儲存 999 個 API Key/);
+  assert.match(editorSrc, /最多隻能儲存 999 個模型/);
   assert.match(editorSrc, /id="editor-confirm"/);
   assert.match(editorSrc, /btn-danger-solid/);
-  assert.match(mainSrc, /确定删除 \${host} \(\${p\.provider_type}\) ？/);
+  assert.match(mainSrc, /確定刪除 \${host} \(\${p\.provider_type}\) ？/);
 
   // 5. Mock records cover 3+ pages (10 rows/page)
   assert.ok(mockJson.dead_keys.length >= 31, `dead_keys must have >= 31 rows (3 pages of 10), got ${mockJson.dead_keys.length}`);
@@ -997,10 +997,10 @@ test("StepperPagination page sync without button flash and realistic mock proxy 
     root,
   );
 
-  const prevBtn1 = findNodes(root, (n) => n.attributes?.["aria-label"] === "上一页")[0];
-  const nextBtn1 = findNodes(root, (n) => n.attributes?.["aria-label"] === "下一页")[0];
-  assert.ok(prevBtn1, "At page 1, button must be '上一页', never '取消'");
-  assert.ok(nextBtn1, "At page 1, button must be '下一页', never '前往'");
+  const prevBtn1 = findNodes(root, (n) => n.attributes?.["aria-label"] === "上一頁")[0];
+  const nextBtn1 = findNodes(root, (n) => n.attributes?.["aria-label"] === "下一頁")[0];
+  assert.ok(prevBtn1, "At page 1, button must be '上一頁', never '取消'");
+  assert.ok(nextBtn1, "At page 1, button must be '下一頁', never '前往'");
 
   // 2. Re-render StepperPagination at page 2 - synchronous render must not flash '取消' or '前往'
   render(
@@ -1013,11 +1013,11 @@ test("StepperPagination page sync without button flash and realistic mock proxy 
     root,
   );
 
-  const prevBtn2 = findNodes(root, (n) => n.attributes?.["aria-label"] === "上一页")[0];
-  const nextBtn2 = findNodes(root, (n) => n.attributes?.["aria-label"] === "下一页")[0];
+  const prevBtn2 = findNodes(root, (n) => n.attributes?.["aria-label"] === "上一頁")[0];
+  const nextBtn2 = findNodes(root, (n) => n.attributes?.["aria-label"] === "下一頁")[0];
   const inputEl = findNodes(root, (n) => (n.attributes?.class || "").includes("proxy-page-input"))[0];
-  assert.ok(prevBtn2, "On page prop update to 2, button must stay '上一页' without flashing '取消'");
-  assert.ok(nextBtn2, "On page prop update to 2, button must stay '下一页' without flashing '前往'");
+  assert.ok(prevBtn2, "On page prop update to 2, button must stay '上一頁' without flashing '取消'");
+  assert.ok(nextBtn2, "On page prop update to 2, button must stay '下一頁' without flashing '前往'");
   assert.equal(inputEl?.attributes?.value, "2", "Input value must synchronously reflect current page 2");
 
   // 3. Realistic mock proxy testing
@@ -1085,7 +1085,7 @@ test("ScrollToTop component and ProxyTab in-place card position stability", () =
   render(h(components.ScrollToTop, {}), root);
   const scrollBtn = findNodes(root, (n) => n.attributes?.id === "scroll-to-top")[0];
   assert.ok(scrollBtn, "#scroll-to-top button must be rendered");
-  assert.equal(scrollBtn.attributes?.["aria-label"], "回到顶部");
+  assert.equal(scrollBtn.attributes?.["aria-label"], "回到頂部");
   assert.ok(scrollBtn.attributes?.class?.includes("btn-scroll-top"));
 
   // Verify CSS no longer scroll-caps the dead-keys/logs tables (pagination replaces the inner scrollbar)
@@ -1192,10 +1192,10 @@ test("Editor JSON status labels, ResultsTab status code sorting, and LogsTab det
     return (node.childNodes || []).map(getText).join("");
   }
 
-  // 1. EditorDialog extra_body JSON status uses simplified 有效 / 无效
+  // 1. EditorDialog extra_body JSON status uses simplified 有效 / 無效
   const editorSrc = readFrontend("components/EditorDialog.tsx");
-  assert.match(editorSrc, /valid \? "有效" : "无效"/);
-  assert.doesNotMatch(editorSrc, /JSON 格式正确|JSON 语法错误/);
+  assert.match(editorSrc, /valid \? "有效" : "無效"/);
+  assert.doesNotMatch(editorSrc, /JSON 格式正確|JSON 語法錯誤/);
 
   // 2. ResultsTab sorts API Keys groups by status code: 2XX -> 401 -> 402 -> 429 -> -
   const resultsRoot = createMockElement("div");
@@ -1241,11 +1241,11 @@ test("Editor JSON status labels, ResultsTab status code sorting, and LogsTab det
     "ResultsTab API Keys groups must sort 2XX first, then numeric status codes ascending, then non-numeric",
   );
 
-  // 3. LogsTab detail places 来源 IP right after 时间
+  // 3. LogsTab detail places 來源 IP right after 時間
   const logsSrc = readFrontend("components/LogsTab.tsx");
   assert.match(
     logsSrc,
-    /时间[\s\S]{0,250}来源 IP[\s\S]{0,250}selectedLog\.client_ip \|\| "-"/,
+    /時間[\s\S]{0,250}來源 IP[\s\S]{0,250}selectedLog\.client_ip \|\| "-"/,
   );
 
   // 4. Mobile CSS drops legacy dk-num-col and DeadKeysTab sorts null status codes after numeric codes
@@ -1298,7 +1298,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
         at: new Date().toISOString(),
         mode: "keepalive",
         status: "sent",
-        reason: "窗口 primary",
+        reason: "視窗 primary",
         http_status: 200,
         upstream_error: null,
       },
@@ -1336,7 +1336,7 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
         at: new Date().toISOString(),
         mode: "keepalive",
         status: "skipped",
-        reason: "窗口已开始倒数，不用再送",
+        reason: "視窗已開始倒數，不用再送",
         http_status: null,
         upstream_error: null,
       },
@@ -1354,11 +1354,11 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
   );
   const srcText = textOf(srcRoot);
   assert.ok(srcText.includes("ok@example.com"));
-  assert.ok(srcText.includes("测试模型"));
-  assert.ok(srcText.includes("全部导出"));
-  assert.ok(srcText.includes("导入账号"));
-  assert.ok(srcText.includes("上次刷新"));
-  assert.ok(!srcText.includes("到期"), "card should show 上次刷新 instead of 到期");
+  assert.ok(srcText.includes("測試模型"));
+  assert.ok(srcText.includes("全部匯出"));
+  assert.ok(srcText.includes("匯入帳號"));
+  assert.ok(srcText.includes("上次更新"));
+  assert.ok(!srcText.includes("到期"), "card should show 上次更新 instead of 到期");
   assert.ok(!srcText.includes("acct-1"), "account_id must stay hidden on card");
 
   const resRoot = createMockElement("div");
@@ -1370,18 +1370,18 @@ test("CodexSourcesView and CodexResultsView render cards, quota labels, reset ti
     resRoot,
   );
   const resText = textOf(resRoot).replace(/\s+/g, " ");
-  assert.ok(resText.includes("详情"));
-  assert.ok(!resText.includes("状态码"));
-  assert.ok(!resText.includes("错误讯息"));
+  assert.ok(resText.includes("詳情"));
+  assert.ok(!resText.includes("狀態碼"));
+  assert.ok(!resText.includes("錯誤訊息"));
   assert.ok(resText.includes("主要"));
   assert.ok(resText.includes("次要"));
   assert.ok(resText.includes("75 %"));
   assert.ok(resText.includes("5 天"), "4.5 days must ceil to 5 天");
   assert.ok(resText.includes("200"));
-  assert.ok(!resText.includes("窗口 primary"), "internal window tag must not render as an upstream message");
+  assert.ok(!resText.includes("視窗 primary"), "internal window tag must not render as an upstream message");
   assert.ok(resText.includes("429"));
   assert.ok(resText.includes("Too Many Requests"));
-  assert.ok(resText.includes("窗口已开始倒数，不用再送"));
+  assert.ok(resText.includes("視窗已開始倒數，不用再送"));
 });
 
 test("ProxyTab exposes codex supplier only with enabled accounts, shows local proxy URL, and SettingsDialog removes manual mode", () => {
@@ -1445,7 +1445,7 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
     },
   ];
 
-  // 跨模式统一供应商清单：只要有启用中的 Codex 账号，codex 固定排在第一位且不因模式切换跳动
+  // 跨模式統一供應商清單：只要有啟用中的 Codex 帳號，codex 固定排在第一位且不因模式切換跳動
   const root = createMockElement("div");
   render(
     h(components.ProxyTab, {
@@ -1458,25 +1458,25 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
     root,
   );
   const txt = textOf(root).replace(/\s+/g, " ");
-  assert.ok(txt.includes("代理转发"));
-  assert.ok(txt.includes("Codex 账号按额度切换"));
-  assert.ok(txt.includes("供应商"));
+  assert.ok(txt.includes("代理轉發"));
+  assert.ok(txt.includes("Codex 帳號按額度切換"));
+  assert.ok(txt.includes("供應商"));
   assert.ok(txt.includes("http://127.0.0.1:9876/v1/responses"));
   assert.ok(txt.includes("active@example.com"));
   assert.ok(txt.includes("paused@example.com"));
   assert.ok(!txt.includes("source-off@example.com"), "source-disabled account must not appear in proxy pool");
-  assert.ok(txt.includes("账号状态"));
-  assert.ok(txt.includes("本地端口"));
-  assert.ok(txt.includes("恢复所有账号"));
-  assert.ok(!txt.includes("测试有效密钥"));
-  assert.ok(!txt.includes("测试模型"));
+  assert.ok(txt.includes("帳號狀態"));
+  assert.ok(txt.includes("本機連接埠"));
+  assert.ok(txt.includes("恢復所有帳號"));
+  assert.ok(!txt.includes("測試有效金鑰"));
+  assert.ok(!txt.includes("測試模型"));
   const hasNode = (node, pred) => {
     if (!node || typeof node !== "object") return false;
     if (pred(node)) return true;
     return (node.childNodes || []).some((c) => hasNode(c, pred));
   };
   assert.equal(hasNode(root, (n) => n.attributes?.["data-proxy-test"] !== undefined), false);
-  // Codex 卡片内不渲染复制按钮（仅工具列转发地址有复制按钮）
+  // Codex 卡片內不渲染複製按鈕（僅工具列轉發地址有複製按鈕）
   assert.equal(
     hasNode(
       root,
@@ -1487,7 +1487,7 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
     false,
   );
 
-  // 无启用 Codex 账号且无 API Key 供应商时渲染空状态
+  // 無啟用 Codex 帳號且無 API Key 供應商時渲染空狀態
   const emptyRoot = createMockElement("div");
   render(
     h(components.ProxyTab, {
@@ -1498,13 +1498,13 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
     }),
     emptyRoot,
   );
-  assert.ok(textOf(emptyRoot).includes("尚未添加已设定转发别名的服务商"));
+  assert.ok(textOf(emptyRoot).includes("尚未新增已設定轉發別名的供應商"));
 
   // SettingsDialog renames max retries and keeps Codex port & manual mode out of SettingsDialog
   const settingsSrc = readFrontend("components/SettingsDialog.tsx");
-  assert.match(settingsSrc, /API Key 最多重试次数/);
-  assert.doesNotMatch(settingsSrc, /Codex 本地端口/);
-  assert.doesNotMatch(settingsSrc, /Codex 手动巡检模式/);
+  assert.match(settingsSrc, /API Key 最多重試次數/);
+  assert.doesNotMatch(settingsSrc, /Codex 本機連接埠/);
+  assert.doesNotMatch(settingsSrc, /Codex 手動巡檢模式/);
 
   // EditorDialog rejects reserved alias "codex"
   const editorSrc = readFrontend("components/EditorDialog.tsx");
@@ -1605,6 +1605,6 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
   assert.equal(providerFormatLabel({ alias: "my-oa", provider_type: "openai" }), "my-oa (openai)");
   assert.equal(providerFormatLabel({ alias: "codex", provider_type: "codex" }), "codex");
   assert.match(logsSrc, /https:\/\/chatgpt\.com\/backend-api\/codex\/responses/);
-  assert.match(logsSrc, /isCodexDetail \? "账号" : "密钥"/);
+  assert.match(logsSrc, /isCodexDetail \? "帳號" : "金鑰"/);
   assert.match(logsSrc, /if \(a === "codex" \|\| t === "codex"\) return "codex";/);
 });

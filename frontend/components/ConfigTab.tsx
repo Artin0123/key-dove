@@ -76,8 +76,8 @@ export function ConfigTab({
         <>
           <div class="panel-head">
             <div>
-              <h2>来源管理</h2>
-              <p class="muted">管理各供应商的 API Keys 和 Models。</p>
+              <h2>來源管理</h2>
+              <p class="muted">管理各供應商的 API Keys 和 Models。</p>
             </div>
             <div class="panel-head-actions">
               <button
@@ -87,7 +87,7 @@ export function ConfigTab({
                 disabled={!hasSelected}
                 onClick={handleBulkEnable}
               >
-                启用选中
+                啟用選中
               </button>
               <button
                 id="bulk-disable-btn"
@@ -96,7 +96,7 @@ export function ConfigTab({
                 disabled={!hasSelected}
                 onClick={handleBulkDisable}
               >
-                停用选中
+                停用選中
               </button>
               <button
                 id="add-provider-btn"
@@ -104,14 +104,14 @@ export function ConfigTab({
                 class="btn btn-primary"
                 onClick={onAdd}
               >
-                新增来源
+                新增來源
               </button>
             </div>
           </div>
 
           {providers.length === 0 ? (
             <div id="provider-empty" class="state-card">
-              尚未添加任何来源，点击「新增来源」开始。
+              尚未新增任何來源，點選「新增來源」開始。
             </div>
           ) : (
             <div id="provider-grid" class="provider-grid">
@@ -130,7 +130,7 @@ export function ConfigTab({
                     data-card={idx}
                   >
                     <div class="provider-card-header">
-                      <label class="provider-card-select" title="选中以批量操作">
+                      <label class="provider-card-select" title="選中以批次操作">
                         <input
                           type="checkbox"
                           data-select={idx}
@@ -148,7 +148,7 @@ export function ConfigTab({
                           data-edit={idx}
                           onClick={() => onEdit(idx)}
                         >
-                          编辑
+                          編輯
                         </button>
                         <button
                           type="button"
@@ -156,7 +156,7 @@ export function ConfigTab({
                           data-delete={idx}
                           onClick={() => onDelete(idx)}
                         >
-                          删除
+                          刪除
                         </button>
                       </div>
                     </div>
@@ -169,14 +169,14 @@ export function ConfigTab({
                       {!isEnabled && <span class="provider-card-state-tag">已停用</span>}
                       <span class="provider-card-counts">
                         <span>
-                          <strong>{keys.length}</strong> 个 Key
+                          <strong>{keys.length}</strong> 個 Key
                         </span>
                         <span>
-                          <strong>{models.length}</strong> 个模型
+                          <strong>{models.length}</strong> 個模型
                         </span>
                         {p.max_concurrency != null && (
                           <span>
-                            并发: <strong>{p.max_concurrency}</strong>
+                            併發: <strong>{p.max_concurrency}</strong>
                           </span>
                         )}
                       </span>

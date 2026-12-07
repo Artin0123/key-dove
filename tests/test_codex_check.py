@@ -1,7 +1,7 @@
-"""Codex 巡检脚本（codex_check.py）离线回归测试。
+"""Codex 巡檢指令碼（codex_check.py）離線迴歸測試。
 
-只测纯函数：usage 解析、保活资格判定、SSE 终止事件分类与 Discord 消息组装，
-不触碰真实帐号或网络。运行：python -m unittest tests/test_codex_check.py
+只測純函式：usage 解析、保活資格判定、SSE 終止事件分類與 Discord 訊息組裝，
+不觸碰真實帳號或網路。執行：python -m unittest tests/test_codex_check.py
 """
 
 import importlib.util
@@ -67,14 +67,14 @@ class CodexCheckRegressionTests(unittest.TestCase):
         usage = {
             "fetchedAt": 1000,
             "windows": [
-                # 已开始倒数（剩不到窗口长度）：不送
+                # 已開始倒數（剩不到視窗長度）：不送
                 {
                     "name": "primary",
                     "usedPercent": 0,
                     "windowSeconds": 18000,
                     "resetAfterSeconds": 100,
                 },
-                # 尚未开始倒数：送
+                # 尚未開始倒數：送
                 {
                     "name": "secondary",
                     "usedPercent": 100,
@@ -87,7 +87,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         self.assertIsNotNone(eligible)
         self.assertEqual(eligible["name"], "secondary")
 
-        # 全部已开始倒数 → 不送
+        # 全部已開始倒數 → 不送
         usage["windows"][1]["resetAfterSeconds"] = 100
         self.assertIsNone(cc.keepalive_eligible_window(usage))
 
@@ -171,7 +171,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         refresh_calls = []
         keepalive_calls = []
         snapshots = [
-            # 第一次查额度：窗口未开始倒数 → 符合送保活资格
+            # 第一次查額度：視窗未開始倒數 → 符合送保活資格
             {
                 "fetchedAt": 100,
                 "planType": "plus",
@@ -184,7 +184,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
                     }
                 ],
             },
-            # 送保活后重查：窗口已开始倒数
+            # 送保活後重查：視窗已開始倒數
             {
                 "fetchedAt": 110,
                 "planType": "plus",
@@ -226,12 +226,12 @@ class CodexCheckRegressionTests(unittest.TestCase):
 
         self.assertEqual(cc.KEEPALIVE_PROMPT, "only reply 1.")
         self.assertEqual(result["status"], "sent")
-        self.assertEqual(result["reason"], "窗口 primary")
+        self.assertEqual(result["reason"], "視窗 primary")
         self.assertIsNone(result["upstream_error"])
-        # token 过期 → 云端集中刷新一次，且保活使用新 access_token
+        # token 過期 → 雲端集中更新一次，且保活使用新 access_token
         self.assertEqual(refresh_calls, [False])
         self.assertEqual(keepalive_calls, [("at-new", "acct-1", "gpt-6-luna")])
-        # 写回契约：usage + last_run + recover_if_ok=True
+        # 寫回契約：usage + last_run + recover_if_ok=True
         self.assertEqual(result["status_update"]["usage"]["windows"][0]["usedPercent"], 0)
         self.assertEqual(result["status_update"]["usage_error"], None)
         self.assertIs(result["status_update"]["recover_if_ok"], True)
@@ -255,7 +255,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
         def fake_fetch(access_token, account_id):
             usage_calls.append(access_token)
             if len(usage_calls) == 1:
-                # 401 → 强制云端刷新后重试
+                # 401 → 強制雲端更新後重試
                 raise cc.UpstreamError("usage_failed", "HTTP 401", 401)
             return {
                 "fetchedAt": 200,
@@ -291,7 +291,7 @@ class CodexCheckRegressionTests(unittest.TestCase):
 
         self.assertEqual(result["status"], "skipped")
         keepalive_mock.assert_not_called()
-        # 额度已满 100%：不自动恢复转发态
+        # 額度已滿 100%：不自動恢復轉發態
         self.assertIs(result["status_update"]["recover_if_ok"], False)
         self.assertEqual(result["status_update"]["last_run"]["status"], "skipped")
         self.assertIsNone(result["status_update"]["last_run"]["http_status"])

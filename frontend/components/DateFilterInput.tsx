@@ -14,7 +14,7 @@ export function DateFilterInput({
   id,
   value,
   onChange,
-  label = "时间早于",
+  label = "時間早於",
   placeholder = "YYYY/MM/DD",
 }: DateFilterInputProps) {
   const datePickerRef = useRef<HTMLInputElement>(null);
@@ -129,8 +129,8 @@ export function DateFilterInput({
         <button
           type="button"
           class="dk-date-btn"
-          aria-label="选择日期"
-          title="选择日期"
+          aria-label="選擇日期"
+          title="選擇日期"
           onClick={() => {
             const el = datePickerRef.current;
             if (

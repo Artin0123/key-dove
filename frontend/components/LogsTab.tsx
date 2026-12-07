@@ -287,7 +287,7 @@ export function LogsTab({
   const statusOptions = [
     { value: "", label: "全部" },
     { value: "ok", label: "成功" },
-    { value: "fail", label: "失败" },
+    { value: "fail", label: "失敗" },
     ...statusCodes.map((s) => ({ value: s, label: s })),
   ];
 
@@ -295,16 +295,16 @@ export function LogsTab({
     <section class="tab-panel active" id="tab-logs">
       <div class="panel-head">
         <div>
-          <h2>请求记录</h2>
+          <h2>請求紀錄</h2>
           <p class="muted">
-            自动记录经由代理转发的请求详情与串流重组结果（最多保留 9990 笔）。
+            自動紀錄經由代理轉發的請求詳情與串流重組結果（最多保留 9990 筆）。
           </p>
         </div>
       </div>
 
       <div id="logs-filter-panel" class="dk-filter-panel logs-filter-panel">
         <label class="field logs-filter-field--alias">
-          <span class="field-label">供应商</span>
+          <span class="field-label">供應商</span>
           <CustomSelect
             id="logs-f-alias"
             value={filterAlias}
@@ -314,7 +314,7 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--status">
-          <span class="field-label">状态码</span>
+          <span class="field-label">狀態碼</span>
           <CustomSelect
             id="logs-f-status"
             value={filterStatus}
@@ -324,7 +324,7 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--model">
-          <span class="field-label">模型搜寻</span>
+          <span class="field-label">模型搜尋</span>
           <input
             type="search"
             id="logs-f-model"
@@ -336,7 +336,7 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--key">
-          <span class="field-label">密钥或账号搜寻</span>
+          <span class="field-label">金鑰或帳號搜尋</span>
           <input
             type="search"
             id="logs-f-key"
@@ -356,7 +356,7 @@ export function LogsTab({
 
       {filteredLogs.length === 0 ? (
         <div id="logs-empty" class="state-card">
-          尚无请求记录。
+          尚無請求紀錄。
         </div>
       ) : (
         <>
@@ -365,28 +365,28 @@ export function LogsTab({
               <thead>
                 <tr>
                   <th class="logs-time-col" scope="col">
-                    时间
+                    時間
                   </th>
                   <th class="logs-alias-col" scope="col">
-                    供应商
+                    供應商
                   </th>
                   <th class="logs-status-col" scope="col">
-                    状态码
+                    狀態碼
                   </th>
                   <th class="logs-model-col" scope="col">
                     模型
                   </th>
                   <th class="logs-key-col" scope="col">
-                    密钥或账号
+                    金鑰或帳號
                   </th>
                   <th class="logs-latency-col" scope="col">
-                    耗时
+                    耗時
                   </th>
                   <th class="logs-stream-col" scope="col">
                     串流
                   </th>
                   <th class="logs-action-col" scope="col">
-                    详情
+                    詳情
                   </th>
                 </tr>
               </thead>
@@ -414,8 +414,8 @@ export function LogsTab({
                   const durText = formatLogLatency(dur);
                   const isStream = !!log.stream;
                   const latencyTitle = isStream
-                    ? `TTFB: ${formatLogLatency(log.ttfb_ms)} | 总耗时: ${durText}`
-                    : `总耗时: ${durText}`;
+                    ? `TTFB: ${formatLogLatency(log.ttfb_ms)} | 總耗時: ${durText}`
+                    : `總耗時: ${durText}`;
 
                   return (
                     <tr key={log.id || `${time}-${keyMask}`}>
@@ -463,7 +463,7 @@ export function LogsTab({
                                     }
                                     : undefined
                                 }
-                                title="复制 KEY"
+                                title="複製 KEY"
                               />
                             )}
                           </div>
@@ -491,7 +491,7 @@ export function LogsTab({
                           class="btn btn-ghost btn-xs"
                           onClick={() => openLogDetail(log)}
                         >
-                          查看
+                          檢視
                         </button>
                       </td>
                     </tr>
@@ -527,7 +527,7 @@ export function LogsTab({
           id="logdetail-overlay"
           isOpen={true}
           onClose={closeLogDetail}
-          title="请求详情"
+          title="請求詳情"
           className="modal-panel--wide"
           footer={
             <button
@@ -536,7 +536,7 @@ export function LogsTab({
               class="btn btn-ghost"
               onClick={closeLogDetail}
             >
-              关闭
+              關閉
             </button>
           }
         >
@@ -589,11 +589,11 @@ export function LogsTab({
               <div id="logdetail-content" class="logdetail-content">
                 <div class="logdetail-route-box">
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">请求格式</span>
+                    <span class="logdetail-meta-label">請求格式</span>
                     <span class="logdetail-meta-val">{route}</span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">请求上游</span>
+                    <span class="logdetail-meta-label">請求上游</span>
                     <span class="logdetail-meta-val">{upstreamUrl}</span>
                   </div>
                   <div class="logdetail-meta-item">
@@ -604,21 +604,21 @@ export function LogsTab({
 
                 <div class="logdetail-meta-grid">
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">时间</span>
+                    <span class="logdetail-meta-label">時間</span>
                     <span class="logdetail-meta-val">{fullTime}</span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">来源 IP</span>
+                    <span class="logdetail-meta-label">來源 IP</span>
                     <span class="logdetail-meta-val">
                       {selectedLog.client_ip || "-"}
                     </span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">供应商 (格式)</span>
+                    <span class="logdetail-meta-label">供應商 (格式)</span>
                     <span class="logdetail-meta-val">{providerLabel}</span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">状态码</span>
+                    <span class="logdetail-meta-label">狀態碼</span>
                     <span
                       class={`logdetail-meta-val${hasStatusNum ? ` ${isDetail2xx ? "log-status--ok" : "log-status--fail"}` : ""}`}
                     >
@@ -633,17 +633,17 @@ export function LogsTab({
                   </div>
                   <div class="logdetail-meta-item">
                     <span class="logdetail-meta-label">
-                      {isCodexDetail ? "账号" : "密钥"}
+                      {isCodexDetail ? "帳號" : "金鑰"}
                     </span>
                     <span class="logdetail-meta-val">
                       <span>{keyMasked}</span>
                       {!isCodexDetail && plainKey && (
-                        <CopyButton value={plainKey} title="复制 KEY" />
+                        <CopyButton value={plainKey} title="複製 KEY" />
                       )}
                     </span>
                   </div>
                   <div class="logdetail-meta-item">
-                    <span class="logdetail-meta-label">TTFB / 总耗时</span>
+                    <span class="logdetail-meta-label">TTFB / 總耗時</span>
                     <span class="logdetail-meta-val">
                       {`${ttfbText} / ${durText}`}
                     </span>
@@ -664,7 +664,7 @@ export function LogsTab({
                   </div>
                   {selectedLog.colo ? (
                     <div class="logdetail-meta-item">
-                      <span class="logdetail-meta-label">边缘节点</span>
+                      <span class="logdetail-meta-label">邊緣節點</span>
                       <span class="logdetail-meta-val">{selectedLog.colo}</span>
                     </div>
                   ) : null}
@@ -672,23 +672,23 @@ export function LogsTab({
 
                 <div class="logdetail-section">
                   <div class="logdetail-section-head">
-                    <span class="sample-block-label">请求内容</span>
+                    <span class="sample-block-label">請求內容</span>
                   </div>
                   {reqFormatted ? (
                     <pre class="sample-pre">{reqFormatted}</pre>
                   ) : (
-                    <p class="muted">（无内容）</p>
+                    <p class="muted">（無內容）</p>
                   )}
                 </div>
 
                 <div class="logdetail-section">
                   <div class="logdetail-section-head">
-                    <span class="sample-block-label">响应内容</span>
+                    <span class="sample-block-label">回應內容</span>
                   </div>
                   {resFormatted ? (
                     <pre class="sample-pre">{resFormatted}</pre>
                   ) : (
-                    <p class="muted">（无内容）</p>
+                    <p class="muted">（無內容）</p>
                   )}
                 </div>
               </div>

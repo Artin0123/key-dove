@@ -96,10 +96,10 @@ jobs:
           STATUS="${{ job.status }}"
           if [ "$STATUS" = "success" ]; then
             ICON="✅"
-            MSG="测试完成"
+            MSG="測試完成"
           else
             ICON="❌"
-            MSG="测试失败或被取消"
+            MSG="測試失敗或被取消"
           fi
 
           curl -sf -X POST "$WEBHOOK" \

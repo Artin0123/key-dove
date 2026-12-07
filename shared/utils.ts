@@ -98,15 +98,15 @@ export function findKeysMatches(value: string, query: string): Array<{ start: nu
 }
 
 export function proxyTimeLabel(ms: number | string | null | undefined, now = Date.now()): string {
-  if (!ms) return "从未";
+  if (!ms) return "從未";
   const ts = Number(ms);
   if (!Number.isFinite(ts)) return "—";
   const diffSec = Math.max(0, Math.floor((now - ts) / 1000));
   if (diffSec < 60) return `${Math.max(1, diffSec)} 秒前`;
   const diffMin = Math.floor(diffSec / 60);
-  if (diffMin < 60) return `${diffMin} 分钟前`;
+  if (diffMin < 60) return `${diffMin} 分鐘前`;
   const diffHour = Math.floor(diffMin / 60);
-  if (diffHour < 24) return `${diffHour} 小时前`;
+  if (diffHour < 24) return `${diffHour} 小時前`;
   const diffDay = Math.floor(diffHour / 24);
   return `${diffDay} 天前`;
 }
@@ -317,7 +317,7 @@ export function formatProxyTestError(result?: any): string {
   }
   if (err) return err;
   if (status) return String(status);
-  return "请求失败";
+  return "請求失敗";
 }
 
 /**

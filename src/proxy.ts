@@ -378,7 +378,7 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
     if (!entry) {
       if (!lastFailure) {
         const errPayload = {
-          error: "暂无可用的 Key（全部已禁用或无密钥）",
+          error: "暫無可用的 Key（全部已禁用或無金鑰）",
           code: "NO_KEYS",
         };
         runInBackground(
@@ -670,7 +670,7 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
   }
 
   if (!lastFailure) {
-    return json({ error: "暂无可用的 Key", code: "NO_KEYS" }, 503);
+    return json({ error: "暫無可用的 Key", code: "NO_KEYS" }, 503);
   }
 
   runInBackground(

@@ -42,7 +42,7 @@ class Account:
         return self.email or self.account_id or self.id
 
     def apply_creds(self, creds: dict) -> None:
-        """套用雲端刷新回傳的新憑證（沒帶的欄位沿用舊值）。"""
+        """套用雲端更新回傳的新憑證（沒帶的欄位沿用舊值）。"""
         if creds.get("access_token"):
             self.access_token = str(creds["access_token"])
         if creds.get("refresh_token"):
@@ -78,7 +78,7 @@ class Account:
 class AccountManager:
     def __init__(self, fail_threshold: int, hub_client=None, on_disable=None):
         self.fail_threshold = max(1, int(fail_threshold))
-        self.hub = hub_client          # 雲端集中刷新用（None 時 ensure_fresh 直接跳過）
+        self.hub = hub_client          # 雲端集中更新用（None 時 ensure_fresh 直接跳過）
         self.on_disable = on_disable   # (account_id, fail_count, reason) → 背景寫回 D1
         self.lock = threading.RLock()
         self.refresh_lock = threading.Lock()
@@ -148,7 +148,7 @@ class AccountManager:
             if acct is not None:
                 acct.apply_creds(creds)
 
-    # ── Token 刷新（雲端集中執行，refresh_lock 避免併發重複換）────────────
+    # ── Token 更新（雲端集中執行，refresh_lock 避免併發重複換）────────────
 
     def ensure_fresh(self, acct: Account, force: bool = False) -> None:
         if self.hub is None:

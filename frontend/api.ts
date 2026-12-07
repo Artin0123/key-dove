@@ -58,17 +58,17 @@ export async function apiRequest<T = any>(
             const p = providers[i];
             const keys = (p.keys || "").split("\n").map((k: string) => k.trim()).filter(Boolean);
             if (keys.length > 999) {
-              return { ok: false, error: `providers[${i}] 最多只能保存 999 个 API Key（当前 ${keys.length} 个）` } as any;
+              return { ok: false, error: `providers[${i}] 最多隻能儲存 999 個 API Key（目前 ${keys.length} 個）` } as any;
             }
             if (!keys.length) {
-              return { ok: false, error: `providers[${i}] 没有任何 API Key；至少要保留一把` } as any;
+              return { ok: false, error: `providers[${i}] 沒有任何 API Key；至少要保留一把` } as any;
             }
             const models = (p.models || "").split(/[\n,]+/).map((m: string) => m.trim()).filter(Boolean);
             if (models.length > 999) {
-              return { ok: false, error: `providers[${i}] 最多只能保存 999 个模型（当前 ${models.length} 个）` } as any;
+              return { ok: false, error: `providers[${i}] 最多隻能儲存 999 個模型（目前 ${models.length} 個）` } as any;
             }
             if (!models.length) {
-              return { ok: false, error: `providers[${i}] 没有任何模型；至少要保留一个模型` } as any;
+              return { ok: false, error: `providers[${i}] 沒有任何模型；至少要保留一個模型` } as any;
             }
           }
           mock.settings = { ...mock.settings, ...body, version: (mock.settings?.version || 0) + 1 };

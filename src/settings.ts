@@ -82,9 +82,9 @@ export function hasPathTraversalSegment(rawPath: string): boolean {
 
 export function validateApiBaseUrl(rawBase: string, selfHost = ""): string | null {
   const trimmed = typeof rawBase === "string" ? rawBase.trim() : "";
-  if (!trimmed) return "api_base 不能为空";
+  if (!trimmed) return "api_base 不能為空";
   if (hasPathTraversalSegment(trimmed)) {
-    return "api_base 不能包含路径穿越片段 (..)";
+    return "api_base 不能包含路徑穿越片段 (..)";
   }
   let parsed: URL;
   try {
@@ -93,10 +93,10 @@ export function validateApiBaseUrl(rawBase: string, selfHost = ""): string | nul
     return `api_base "${trimmed}" 不是有效的 URL`;
   }
   if (parsed.username || parsed.password) {
-    return "api_base 不能包含帐号或密码 (userinfo)";
+    return "api_base 不能包含帳號或密碼 (userinfo)";
   }
   if (parsed.search) {
-    return "api_base 不能包含查询参数 (?query)";
+    return "api_base 不能包含查詢參數 (?query)";
   }
   if (parsed.hash) {
     return "api_base 不能包含片段 (#fragment)";
@@ -106,18 +106,18 @@ export function validateApiBaseUrl(rawBase: string, selfHost = ""): string | nul
     parsed.host &&
     parsed.host.toLowerCase() === String(selfHost).toLowerCase()
   ) {
-    return "api_base 不能指向当前代理站点自身";
+    return "api_base 不能指向目前代理站台自身";
   }
   if (isPrivateOrReservedIpLiteral(parsed.hostname)) {
-    return "api_base 不能指向内网或保留 IP 位址";
+    return "api_base 不能指向內網或保留 IP 位址";
   }
   if (parsed.protocol === "https:") {
-    return parsed.hostname ? null : "api_base 缺少有效域名";
+    return parsed.hostname ? null : "api_base 缺少有效網域";
   }
   if (parsed.protocol === "http:" && isLoopbackHttpHost(parsed.hostname)) {
     return null;
   }
-  return "api_base 必须使用 https://（本机测试仅允许 http://127.0.0.1 或 http://localhost）";
+  return "api_base 必須使用 https://（本機測試僅允許 http://127.0.0.1 或 http://localhost）";
 }
 
 export function validateProviderApiBases(providers: any[], selfHost = ""): string | null {
@@ -149,7 +149,7 @@ export function parseIntSetting(rawVal: any, existingVal: any, field: string): {
   if (!Number.isInteger(n) || n < spec.min || (spec.max !== null && n > spec.max)) {
     const range =
       spec.max === null ? `>= ${spec.min}` : `${spec.min} ~ ${spec.max}`;
-    return { value: null, error: `${field} 必须是 ${range} 的整数` };
+    return { value: null, error: `${field} 必須是 ${range} 的整數` };
   }
   return { value: n, error: null };
 }
@@ -283,7 +283,7 @@ export function validateProviderDuplicates(providers: any[]): string | null {
     if (!type || !base) continue;
     const key = `${type}\u0000${base}`;
     if (seen.has(key)) {
-      return `providers[${i}] 与 providers[${seen.get(key)}] 的 provider_type (${type}) 与 api_base 重复`;
+      return `providers[${i}] 與 providers[${seen.get(key)}] 的 provider_type (${type}) 與 api_base 重複`;
     }
     seen.set(key, i);
   }
@@ -297,7 +297,7 @@ export function validateProviderTypes(providers: any[]): string | null {
     const p = providers[i];
     if (!p || typeof p !== "object") continue;
     const type = typeof p.provider_type === "string" ? p.provider_type.trim() : "";
-    if (!type) return `providers[${i}].provider_type 不能为空`;
+    if (!type) return `providers[${i}].provider_type 不能為空`;
     if (!PROVIDER_TYPES.has(type)) {
       return `providers[${i}].provider_type "${type}" 不支援；只能是 ${[...PROVIDER_TYPES].join(" / ")}`;
     }
@@ -325,10 +325,10 @@ export function validateProviderKeys(providers: any[]): string | null {
     if (!p || typeof p !== "object") continue;
     const keys = providerKeys(p);
     if (keys.length > MAX_PROVIDER_KEYS) {
-      return `providers[${i}] 最多只能保存 ${MAX_PROVIDER_KEYS} 个 API Key（当前 ${keys.length} 个）`;
+      return `providers[${i}] 最多隻能儲存 ${MAX_PROVIDER_KEYS} 個 API Key（目前 ${keys.length} 個）`;
     }
     if (!keys.length) {
-      return `providers[${i}] 没有任何 API Key；至少要保留一把，要停用请把 enabled 设为 false`;
+      return `providers[${i}] 沒有任何 API Key；至少要保留一把，要停用請把 enabled 設為 false`;
     }
   }
   return null;
@@ -340,10 +340,10 @@ export function validateProviderModels(providers: any[]): string | null {
     if (!p || typeof p !== "object") continue;
     const models = typeof p.models === "string" ? providerModels(p) : [];
     if (models.length > MAX_PROVIDER_MODELS) {
-      return `providers[${i}] 最多只能保存 ${MAX_PROVIDER_MODELS} 个模型（当前 ${models.length} 个）`;
+      return `providers[${i}] 最多隻能儲存 ${MAX_PROVIDER_MODELS} 個模型（目前 ${models.length} 個）`;
     }
     if (!models.length) {
-      return `providers[${i}] 没有任何模型；至少要保留一个模型`;
+      return `providers[${i}] 沒有任何模型；至少要保留一個模型`;
     }
   }
   return null;
@@ -359,16 +359,16 @@ export function validateProviderAliases(providers: any[]): string | null {
     const alias = p.alias;
     if (alias === undefined || alias === null || alias === "") continue;
     if (typeof alias !== "string") {
-      return `providers[${i}].alias 必须是字符串`;
+      return `providers[${i}].alias 必須是字串`;
     }
     if (!PROXY_ALIAS_RE.test(alias)) {
-      return `providers[${i}].alias "${alias}" 格式不正确：只能用小写英文、数字与连字号，且不超过 64 个字元`;
+      return `providers[${i}].alias "${alias}" 格式不正確：只能用小寫英文、數字與連字號，且不超過 64 個字元`;
     }
     if (RESERVED_PROXY_ALIASES.has(alias)) {
-      return `providers[${i}].alias "${alias}" 为系统保留别名，不能使用`;
+      return `providers[${i}].alias "${alias}" 為系統保留別名，不能使用`;
     }
     if (seen.has(alias)) {
-      return `providers[${i}].alias "${alias}" 与其他服务商重复`;
+      return `providers[${i}].alias "${alias}" 與其他供應商重複`;
     }
     seen.add(alias);
   }
@@ -382,7 +382,7 @@ export function validateProviderTestPaths(providers: any[]): string | null {
     if (p.provider_type === "google") continue;
     const tp = p.test_path;
     if (typeof tp !== "string" || !tp.trim()) {
-      return "providers[" + i + "].test_path 不能为空";
+      return "providers[" + i + "].test_path 不能為空";
     }
     if (
       /\s/.test(tp) ||
@@ -391,7 +391,7 @@ export function validateProviderTestPaths(providers: any[]): string | null {
       tp.includes("#") ||
       hasPathTraversalSegment(tp)
     ) {
-      return "providers[" + i + "].test_path 格式不正确：只能填不含查询参数或 .. 的相对路径";
+      return "providers[" + i + "].test_path 格式不正確：只能填不含查詢參數或 .. 的相對路徑";
     }
   }
   return null;
@@ -421,17 +421,17 @@ export function validateProviderHeaders(providers: any[]): string | null {
     const headers = p.custom_headers;
     if (headers === undefined || headers === null) continue;
     if (!Array.isArray(headers)) {
-      return `providers[${i}].custom_headers 必须是数组`;
+      return `providers[${i}].custom_headers 必須是陣列`;
     }
     for (let j = 0; j < headers.length; j++) {
       const h = headers[j];
       if (!h || typeof h !== "object") {
-        return `providers[${i}].custom_headers[${j}] 必须是对象`;
+        return `providers[${i}].custom_headers[${j}] 必須是物件`;
       }
       const key = typeof h.key === "string" ? h.key.trim() : "";
       if (!key) continue;
       if (!HEADER_NAME_RE.test(key)) {
-        return `providers[${i}].custom_headers[${j}].key "${key}" 请求头名称不合法`;
+        return `providers[${i}].custom_headers[${j}].key "${key}" 請求標頭名稱不合法`;
       }
     }
   }
@@ -446,7 +446,7 @@ export function validateProviderMaxConcurrency(providers: any[]): string | null 
     if (mc === undefined || mc === null || mc === "") continue;
     const n = Number(mc);
     if (!Number.isInteger(n) || n < 1 || n > 200) {
-      return `providers[${i}].max_concurrency 必须是 1 到 200 之间的正整数`;
+      return `providers[${i}].max_concurrency 必須是 1 到 200 之間的正整數`;
     }
   }
   return null;

@@ -2,7 +2,7 @@
 
 端點契約對齊 src/codex-handlers.ts 實作（docs/codex-integration-plan.md 第 3.3 / 6.2 節）：
   GET  /api/codex/sync                      → 啟用帳號 + test_model
-  POST /api/codex/accounts/:id/refresh       → 雲端集中刷新（20 秒原子租約）
+  POST /api/codex/accounts/:id/refresh       → 雲端集中更新（20 秒原子租約）
   POST /api/codex/status                    → 低頻狀態回寫（僅異常事件）
   POST /api/codex/logs                      → 每次轉發後的原始 payload 上報
   POST /api/codex/accounts/oauth            → OAuth 登入後上傳憑證
@@ -73,13 +73,13 @@ class HubClient:
                 raise HubError("refresh_invalid", message, err.code) from err
             raise HubError("network", f"HTTP {err.code} {message[:300]}", err.code) from err
         except (URLError, OSError) as err:
-            raise HubError("network", f"连接 key-dove 失败：{err}") from err
+            raise HubError("network", f"連線 key-dove 失敗：{err}") from err
         if not text:
             return {}
         try:
             parsed = json.loads(text)
         except ValueError as err:
-            raise HubError("network", "key-dove 回应不是 JSON") from err
+            raise HubError("network", "key-dove 回應不是 JSON") from err
         return parsed if isinstance(parsed, dict) else {}
 
     # ── 各端點語意化封裝 ────────────────────────────────────────────────────
@@ -95,7 +95,7 @@ class HubClient:
         return accounts, model
 
     def refresh(self, account_id: str, force: bool = False) -> dict:
-        """雲端集中刷新；refresh 失效會拋 HubError(kind="refresh_invalid")。"""
+        """雲端集中更新；refresh 失效會拋 HubError(kind="refresh_invalid")。"""
         res = self.call(
             "POST",
             f"/api/codex/accounts/{account_id}/refresh",
@@ -156,7 +156,7 @@ class Reporter:
             except HubError as err:
                 if self.on_error:
                     try:
-                        self.on_error(f"写回 key-dove 失败：{err}")
+                        self.on_error(f"寫回 key-dove 失敗：{err}")
                     except Exception:
                         pass
             except Exception:

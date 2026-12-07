@@ -1,5 +1,5 @@
 /* Split from the original style.css; loaded in original order (after style.css). */
-/* ── Cards & grids (shared: 来源管理 + 轮询转发) ───────────────────────── */
+/* ── Cards & grids (shared: 來源管理 + 輪詢轉發) ───────────────────────── */
 .provider-grid,
 .proxy-key-grid {
     display: grid;

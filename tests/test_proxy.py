@@ -11,7 +11,7 @@ from http.client import HTTPConnection
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # api-test/
-sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本地代理模組
+sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本機代理模組
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))       # tests/ → mock_hub
 
 import proxy
@@ -162,7 +162,7 @@ class TestProxyEndpoints(ProxyTestBase):
     def test_no_accounts_503(self):
         status, data, _ = self.post(self.request_body())
         self.assertEqual(status, 503)
-        self.assertIn("没有可用的", json.loads(data)["error"]["message"])
+        self.assertIn("沒有可用的", json.loads(data)["error"]["message"])
 
     def test_invalid_json_body_400(self):
         conn = HTTPConnection("127.0.0.1", self.port, timeout=10)
@@ -330,7 +330,7 @@ class TestForwarding(ProxyTestBase):
         self.sync()
         self.up.flags["tok-a"] = {"status": 500}
 
-        # 前 2 次：500 透傳、不禁用、不換號（帳號回報在回應之後，須等狀態就位）
+        # 前 2 次：500 透通、不禁用、不換號（帳號回報在回應之後，須等狀態就位）
         for expected in (1, 2):
             status, _, _ = self.post(self.request_body())
             self.assertEqual(status, 500)
@@ -583,7 +583,7 @@ class TestOAuthHelpers(unittest.TestCase):
 
         def fake_open(_url):
             events.append("open")
-            return False  # 觸發失敗以驗證已綁定的 server 會被確實關閉
+            return False  # 觸發失敗以驗證已繫結的 server 會被確實關閉
 
         with mock.patch.object(oauth, "_CallbackServer", FakeServer), \
              mock.patch.object(oauth.webbrowser, "open", fake_open):

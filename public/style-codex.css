@@ -1,6 +1,6 @@
 /* Codex mode switch (topbar) and results view (loaded after style-logs.css, before style-rwd.css). */
 
-/* ── Topbar global mode switch (API Key | Codex 账号) ──────────────────── */
+/* ── Topbar global mode switch (API Key | Codex 帳號) ──────────────────── */
 
 .codex-mode-switch {
     display: inline-flex;

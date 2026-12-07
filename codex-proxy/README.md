@@ -1,8 +1,8 @@
-# codex-proxy 本地多帳號合併代理
+# codex-proxy 本機多帳號合併代理
 
-位於 `api-test/codex-proxy/`（本倉庫子資料夾；測試併入 `api-test/tests/`）。
+位於 `api-test/codex-proxy/`（本儲存庫子資料夾；測試併入 `api-test/tests/`）。
 
-`key-dove`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本地代理，
+`key-dove`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本機代理，
 把多個 Codex 帳號合併成一支 **OpenAI Responses API** 供外部 AI 客戶端使用。完整設計見
 `api-test/docs/codex-integration-plan.md` 第 4 節。
 
@@ -28,7 +28,7 @@
 | ------------------- | ---------------------------------------------------------- |
 | `hub_url`           | key-dove 網址（`https://` 開頭）                           |
 | `password`          | key-dove 的 `ADMIN_PASSWORD`                               |
-| `port`              | 本機監聽埠（預設 `8787`，須與面板「代理转发 → codex」顯示的本地端口一致） |
+| `port`              | 本機監聽連接埠（預設 `8787`，須與面板「代理轉發 → codex」顯示的本機連接埠一致） |
 | `fail_threshold`    | 非 429 錯誤連續失敗幾次後停用該帳號（429 一律單次即停用） |
 | `active_account_id` | 上次使用的帳號（由程式自動維護，無須手改）               |
 
@@ -38,15 +38,15 @@
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
 3. 視窗包含帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）與底部按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）：
    - **同步雲端**：重新拉取帳號清單後立即解鎖介面，並在背景以 2 併發直連查詢最新即時額度
-   - **OAuth 登入**：先綁定 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 key-dove 並同步清單與額度，全程免複製貼上）
+   - **OAuth 登入**：先繫結 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 key-dove 並同步清單與額度，全程免複製貼上）
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
    - **開啟 key-dove**：開啟面板網頁
 4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
-   `stream: true` 逐塊透傳 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 key-dove（寫入「请求记录」，並以 60 秒節流更新「代理转发」的「最近使用」）。
+   `stream: true` 逐塊透通 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 key-dove（寫入「請求紀錄」，並以 60 秒節流更新「代理轉發」的「最近使用」）。
 
 帳號固定用同一支（Sticky）：`429` 額度用盡或憑證失效時自動停用並切換到剩餘額度最高的下一支；
 其他錯誤連續達 `fail_threshold` 才停用。停用狀態由每日 GHA 巡檢成功後自動恢復，
-或到 key-dove「代理转发 → codex」手動恢復。刪除／啟停／匯入匯出帳號一律在 key-dove 網頁操作。
+或到 key-dove「代理轉發 → codex」手動恢復。刪除／啟停／匯入匯出帳號一律在 key-dove 網頁操作。
 
 ## 維護
 
@@ -60,5 +60,5 @@ build_launcher.cmd
 
 模組分工：`constants.py`（上游常數）→ `config.py`（config.json）→ `hub.py`（面板 API 客戶端＋背景上報）
 → `accounts.py`（執行緒安全 Sticky 帳號狀態機）→ `upstream.py`（chatgpt.com 直連／SSE 解析）
-→ `proxy.py`（/v1/responses 透傳＋故障轉移）→ `oauth.py`（PKCE 一鍵登入）→ `gui.py`＋`main.py`（Tkinter 視窗）。
+→ `proxy.py`（/v1/responses 透通＋故障轉移）→ `oauth.py`（PKCE 一鍵登入）→ `gui.py`＋`main.py`（Tkinter 視窗）。
 改完存檔立即生效，無須打包。

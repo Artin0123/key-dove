@@ -87,7 +87,7 @@ class MockUpstream:
                     return
                 up.requests.append({"headers": dict(self.headers), "body": body})
                 model = body.get("model", "")
-                # 逐塊送 SSE，驗證透傳與跨 chunk 事件合併
+                # 逐塊送 SSE，驗證透通與跨 chunk 事件合併
                 events = [
                     {"type": "response.created", "response": {"id": "resp_1", "status": "in_progress"}},
                     {"type": "response.output_text.delta", "delta": "hello "},
@@ -110,6 +110,6 @@ class MockUpstream:
                     self.wfile.write(b"data: [DONE]\n\n")
                     self.wfile.flush()
                 except OSError:
-                    pass  # 客户端已断线，测试场景下正常
+                    pass  # 客戶端已斷線，測試場景下正常
 
         return Handler

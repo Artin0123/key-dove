@@ -128,7 +128,7 @@ export function Dialog({
             class="btn btn-ghost"
             onClick={onClose}
           >
-            关闭
+            關閉
           </button>
         )}
       </div>
