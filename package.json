@@ -1,6 +1,7 @@
 {
   "name": "key-dove",
   "private": true,
+  "license": "UNLICENSED",
   "type": "module",
   "scripts": {
     "dev": "wrangler pages dev public --kv=KV_STORE --binding STORAGE_BACKEND=kv",
