@@ -77,7 +77,7 @@ export function isPrivateOrReservedIpLiteral(hostname: string): boolean {
 
 export function hasPathTraversalSegment(rawPath: string): boolean {
   const s = String(rawPath || "");
-  return /(?:^|[\\/])\.\.(?:[\\/]|$)|%(?:25)*2e|%(?:25)*5c/i.test(s);
+  return /(?:^|[\\/]|%(?:25)*2f)\.\.(?:[\\/]|%(?:25)*2f|$)|%(?:25)*2e|%(?:25)*5c/i.test(s);
 }
 
 export function validateApiBaseUrl(rawBase: string, selfHost = ""): string | null {

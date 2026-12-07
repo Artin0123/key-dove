@@ -128,6 +128,35 @@ class TestGuiSmoke(unittest.TestCase):
                 if os.path.exists(tmp):
                     os.remove(tmp)
 
+    def test_long_email_preserved(self):
+        long_email = "very.long.account.name.for.testing.overflow.and.ellipsis@enterprise-subdomain.example.com"
+        rows = make_rows() + [
+            {"id": "acc-long", "email": long_email, "account_id": "accid-long",
+             "access_token": "tok-long", "expires_at": FUTURE_MS,
+             "usage": {"fetchedAt": 1, "planType": "team", "windows": [
+                 {"name": "primary", "usedPercent": 45},
+                 {"name": "secondary", "usedPercent": 80},
+             ]}},
+        ]
+        manager = AccountManager(3)
+        manager.reset_from_sync(rows, active_hint="acc-a")
+        client = hub_mod.HubClient("", "")
+        reporter = hub_mod.Reporter(client)
+
+        with mock.patch.object(gui.messagebox, "showerror"), \
+             mock.patch.object(gui.messagebox, "showinfo"):
+            app = gui.App(self.root, manager, client, reporter, 8787)
+            app.put("refresh")
+            app._poll_queue()
+
+            self.assertEqual(len(app.tree.get_children()), 3)
+            values_long = app.tree.item("acc-long", "values")
+            self.assertEqual(values_long[0], long_email)
+            self.assertEqual(values_long[1], "team")
+            self.assertEqual(values_long[2], "55%")
+            self.assertEqual(values_long[3], "20%")
+            self.assertEqual(values_long[4], "待命")
+
 
 if __name__ == "__main__":
     unittest.main()

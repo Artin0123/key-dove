@@ -176,6 +176,7 @@ class AccountManager:
             else:
                 acct.fail_count += 1
                 disabled = acct.fail_count >= self.fail_threshold
+            fail_count = acct.fail_count
             acct.last_used_at = now_ms()
             if disabled:
                 acct.proxy_disabled = True
@@ -183,7 +184,7 @@ class AccountManager:
                     self._set_active(self._best_id(set()) or "")
         if disabled and self.on_disable:
             try:
-                self.on_disable(acct.id, acct.fail_count, reason)
+                self.on_disable(acct.id, fail_count, reason)
             except Exception:
                 pass
         return disabled

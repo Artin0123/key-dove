@@ -19,7 +19,9 @@ import json
 import threading
 import time
 import uuid
+from http.client import HTTPException
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
 
 import upstream
 from accounts import now_ms
@@ -89,7 +91,17 @@ class ProxyHandler(BaseHTTPRequestHandler):
 
     def _host_allowed(self) -> bool:
         host = (self.headers.get("Host") or "").strip().lower()
-        return host.split(":")[0] in ALLOWED_HOSTS
+        if host.split(":")[0] not in ALLOWED_HOSTS:
+            return False
+        sec_fetch_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            return False
+        origin = (self.headers.get("Origin") or "").strip()
+        if origin:
+            parsed = urlparse(origin)
+            if parsed.scheme not in ("http", "https") or (parsed.hostname or "").lower() not in ALLOWED_HOSTS:
+                return False
+        return True
 
     def _send_json(self, status: int, payload) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
@@ -273,9 +285,13 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 return self._responded(502, error=f"upstream connection failed: {err}")
             ttfb_ms = (time.perf_counter() - t0) * 1000
             if res.status == 401 and attempt == 0:
-                res.read()
-                res.close()
-                conn.close()
+                try:
+                    res.read()
+                except (OSError, HTTPException) as err:
+                    return self._responded(502, error=f"upstream read failed: {err}")
+                finally:
+                    res.close()
+                    conn.close()
                 try:
                     self.ctx.manager.ensure_fresh(acct, force=True)
                 except HubError as err:
@@ -287,16 +303,26 @@ class ProxyHandler(BaseHTTPRequestHandler):
             break
 
         if res.status == 429:
-            body = res.read()
-            res.close()
-            conn.close()
+            try:
+                body = res.read()
+            except (OSError, HTTPException) as err:
+                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
+                return self._responded(502, error=f"upstream read failed: {err}")
+            finally:
+                res.close()
+                conn.close()
             return {"action": "switch", "code": "429",
                     "reason": upstream.describe_failure(429, body.decode("utf-8", "replace"))}
 
         if res.status != 200:
-            body = res.read()
-            res.close()
-            conn.close()
+            try:
+                body = res.read()
+            except (OSError, HTTPException) as err:
+                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
+                return self._responded(502, error=f"upstream read failed: {err}")
+            finally:
+                res.close()
+                conn.close()
             text = body.decode("utf-8", "replace")
             self._send_raw(res.status, "application/json; charset=utf-8", body)
             return self._responded(res.status, error=upstream.describe_failure(res.status, text),
