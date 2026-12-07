@@ -160,6 +160,19 @@ class TestGuiSmoke(unittest.TestCase):
             for col in ("plan", "primary", "secondary", "status"):
                 self.assertFalse(app.tree.column(col, "stretch"))
 
+            # 超長 Email 應撐大 email minwidth 並於預設視窗寬度下顯示水平捲軸
+            self.root.deiconify()
+            self.root.update()
+            email_w = app.tree.column("email", "minwidth")
+            self.assertGreater(email_w, round(gui.BASE_COL_WIDTHS["email"] * app._scale))
+            self.assertTrue(app._hscroll_visible)
+
+            # 視窗拉寬至足以容納全部欄位後，水平捲軸應自動隱藏
+            needed_w = sum(app.tree.column(c, "minwidth") for c in gui.COLUMNS) + round(80 * app._scale)
+            self.root.geometry(f"{needed_w}x{app.default_size[1]}")
+            self.root.update()
+            self.assertFalse(app._hscroll_visible)
+
 
 if __name__ == "__main__":
     unittest.main()

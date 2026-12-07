@@ -11,7 +11,7 @@ import os
 import queue
 import threading
 import tkinter as tk
-from tkinter import messagebox, ttk
+from tkinter import font as tkfont, messagebox, ttk
 import webbrowser
 
 import config
@@ -31,6 +31,13 @@ FONT_SIZE = 11
 
 COLUMNS = ("email", "plan", "primary", "secondary", "status")
 HEADINGS = ("Email", "等級", "主要", "次要", "狀態")
+BASE_COL_WIDTHS = {
+    "email": 270,
+    "plan": 70,
+    "primary": 75,
+    "secondary": 75,
+    "status": 95,
+}
 
 
 def apply_windows_dpi() -> None:
@@ -125,24 +132,36 @@ class App:
         style.map("Treeview", background=[("selected", SELECTED)],
                   foreground=[("selected", FG)])
         style.map("Treeview.Heading", background=[("active", "#0b1220")])
+        style.configure("Dark.Horizontal.TScrollbar",
+                        background=CARD, troughcolor="#0b1220",
+                        bordercolor=BORDER, arrowcolor=MUTED,
+                        relief="flat", borderwidth=0)
+        style.map("Dark.Horizontal.TScrollbar",
+                  background=[("active", SELECTED), ("pressed", BORDER)])
+
+        self._cell_font = tkfont.Font(root=root, family=FONT_FAMILY, size=FONT_SIZE)
+        self._head_font = tkfont.Font(root=root, family=FONT_FAMILY, size=FONT_SIZE, weight="bold")
 
         mid = tk.Frame(root, bg=BORDER, padx=1, pady=1)
         mid.pack(fill="both", expand=True, padx=pad_x, pady=(round(12 * scale), round(6 * scale)))
-        self.tree = ttk.Treeview(mid, columns=COLUMNS, show="headings", selectmode="browse")
+        mid.grid_rowconfigure(0, weight=1)
+        mid.grid_columnconfigure(0, weight=1)
+        self.hscroll = ttk.Scrollbar(mid, orient="horizontal", style="Dark.Horizontal.TScrollbar")
+        self._hscroll_visible = False
+        self.tree = ttk.Treeview(mid, columns=COLUMNS, show="headings", selectmode="browse",
+                                 xscrollcommand=self._on_xscroll)
+        self.hscroll.configure(command=self.tree.xview)
         self.tree.tag_configure("odd", background=CARD_ALT)
         self.tree.tag_configure("even", background=CARD)
         self.tree.bind("<Double-1>", lambda _e: self.on_set_active())
-        self.tree.heading("email", text=HEADINGS[0])
-        self.tree.heading("plan", text=HEADINGS[1])
-        self.tree.heading("primary", text=HEADINGS[2])
-        self.tree.heading("secondary", text=HEADINGS[3])
-        self.tree.heading("status", text=HEADINGS[4])
-        self.tree.column("email", width=round(270 * scale), anchor="w", stretch=True)
-        self.tree.column("plan", width=round(70 * scale), anchor="center", stretch=False)
-        self.tree.column("primary", width=round(75 * scale), anchor="center", stretch=False)
-        self.tree.column("secondary", width=round(75 * scale), anchor="center", stretch=False)
-        self.tree.column("status", width=round(95 * scale), anchor="center", stretch=False)
-        self.tree.pack(fill="both", expand=True)
+        for col, heading in zip(COLUMNS, HEADINGS):
+            anchor = "w" if col == "email" else "center"
+            self.tree.heading(col, text=heading, anchor=anchor)
+            w = round(BASE_COL_WIDTHS[col] * scale)
+            self.tree.column(col, width=w, minwidth=w,
+                             anchor=anchor,
+                             stretch=(col == "email"))
+        self.tree.grid(row=0, column=0, sticky="nsew")
 
         # ── 第 2 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
         self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}")
@@ -221,16 +240,47 @@ class App:
         suffix = "" if self.proxy_ok is not False else "（連接埠被佔用）"
         self.status_var.set(f"127.0.0.1:{self.port}{suffix}")
 
+    def _on_xscroll(self, first: str, last: str) -> None:
+        self.hscroll.set(first, last)
+        need = float(first) > 0.0 or float(last) < 1.0
+        if need and not self._hscroll_visible:
+            self.hscroll.grid(row=1, column=0, sticky="ew")
+            self._hscroll_visible = True
+        elif not need and self._hscroll_visible:
+            self.hscroll.grid_remove()
+            self._hscroll_visible = False
+
+    def _fit_columns(self, rows: list) -> None:
+        pad = round(20 * self._scale)
+        for idx, (col, heading) in enumerate(zip(COLUMNS, HEADINGS)):
+            min_w = max(
+                round(BASE_COL_WIDTHS[col] * self._scale),
+                self._head_font.measure(heading) + pad,
+            )
+            for row in rows:
+                if col == "email":
+                    val = row["email"]
+                elif col == "plan":
+                    val = row["plan_type"] or "—"
+                else:
+                    val = row[col]
+                w = self._cell_font.measure(str(val)) + pad
+                if w > min_w:
+                    min_w = w
+            self.tree.column(col, width=min_w, minwidth=min_w, stretch=(col == "email"))
+
     def _refresh_table(self) -> None:
         selected = self.tree.focus()
         self.tree.delete(*self.tree.get_children())
-        for idx, row in enumerate(self.manager.snapshot()):
+        rows = self.manager.snapshot()
+        for idx, row in enumerate(rows):
             self.tree.insert(
                 "", "end", iid=row["id"],
                 tags=("odd" if idx % 2 else "even",),
                 values=(row["email"], row["plan_type"] or "—",
                         row["primary"], row["secondary"], row["status"]),
             )
+        self._fit_columns(rows)
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
             self.tree.focus(selected)
