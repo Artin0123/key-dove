@@ -6,7 +6,7 @@ Cloudflare Pages（管理界面、API 与转发网关）+ GitHub Actions（每�
 
 完整项目架构与整体流程见 [docs/architecture.md](./docs/architecture.md)；设计决策、取舍与实作注意事项见 `docs/decision-*.md`。
 
-<img src="https://iili.io/oxzL4El.png" alt="key dove.pages.dev " border="0">
+<img src="https://iili.io/oxGY3Gt.png" alt="key dove.pages.dev " border="0">
 
 ---
 
@@ -126,10 +126,10 @@ docs/                   規範快照、擴充計畫與架構決策紀錄（ADR�
 
 转发功能由 Worker **直接向各服务商 `api_base` 发起连接**（无需配置 Cloudflare AI Gateway），外部调用参数全部在网页右上角「设定」中保存，无需额外配置 Cloudflare 环境变量：
 
-| 网页「设定」栏位 | 用途                                                                  |
-| ---------------- | --------------------------------------------------------------------- |
-| `代理转发密钥`   | 外部客户端调用 `/proxy/{别名}` 的认证密钥；须与 `ADMIN_PASSWORD` 不同 |
-| `失败禁用门槛`   | 连续失败几次后禁用密钥，默认为 3                                      |
+| 网页「设定」栏位       | 用途                                                                  |
+| ---------------------- | --------------------------------------------------------------------- |
+| `代理转发密钥`         | 外部客户端调用 `/proxy/{别名}` 的认证密钥；须与 `ADMIN_PASSWORD` 不同 |
+| `失败禁用门槛`         | 连续失败几次后禁用密钥，默认为 3                                      |
 | `API Key 最多重试次数` | API Key 失败后最多换几把密钥重试（上限 3），默认为 3                  |
 
 > 上游首字节响应超时固定为系统常数 **60 秒**。

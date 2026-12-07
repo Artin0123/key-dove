@@ -149,7 +149,7 @@ function parseResultError(
   if (!code && typeof fallbackStatus === "number" && fallbackStatus > 0) {
     code = String(fallbackStatus);
   }
-  return { code, message: text || raw.trim() };
+  return { code, message: lead ? text : text || raw.trim() };
 }
 
 interface CodexDetailView {
@@ -220,7 +220,7 @@ function formatCodexDetail(a: CodexAccount): CodexDetailView | null {
         tone: "ok",
         code,
         message,
-        copyValue: "",
+        copyValue: message ? `${code} ${message}` : "",
       };
     }
 
@@ -717,7 +717,7 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
                           {detail.message}
                         </span>
                       )}
-                      {detail.tone === "fail" && detail.copyValue && (
+                      {detail.tone !== "muted" && detail.message && detail.copyValue && (
                         <CopyButton
                           value={detail.copyValue}
                           title="复制详情"
