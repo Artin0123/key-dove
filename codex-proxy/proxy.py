@@ -280,18 +280,34 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 conn.request("POST", upstream.RESPONSES_PATH, body=body_bytes,
                              headers=upstream.build_headers(acct, session_id))
                 res = conn.getresponse()
-            except OSError as err:
+            except (OSError, HTTPException) as err:
+                was_pooled = getattr(conn, "_from_pool", False)
                 conn.close()
-                return self._responded(502, error=f"upstream connection failed: {err}")
+                if was_pooled:
+                    conn = upstream.open_upstream()
+                    try:
+                        conn.request("POST", upstream.RESPONSES_PATH, body=body_bytes,
+                                     headers=upstream.build_headers(acct, session_id))
+                        res = conn.getresponse()
+                    except (OSError, HTTPException) as err2:
+                        conn.close()
+                        return self._responded(502, error=f"upstream connection failed: {err2}")
+                else:
+                    return self._responded(502, error=f"upstream connection failed: {err}")
             ttfb_ms = (time.perf_counter() - t0) * 1000
             if res.status == 401 and attempt == 0:
+                will_close = getattr(res, "will_close", True)
                 try:
                     res.read()
                 except (OSError, HTTPException) as err:
-                    return self._responded(502, error=f"upstream read failed: {err}")
-                finally:
                     res.close()
                     conn.close()
+                    return self._responded(502, error=f"upstream read failed: {err}")
+                res.close()
+                if will_close:
+                    conn.close()
+                else:
+                    upstream.release_upstream(conn)
                 try:
                     self.ctx.manager.ensure_fresh(acct, force=True)
                 except HubError as err:
@@ -303,26 +319,36 @@ class ProxyHandler(BaseHTTPRequestHandler):
             break
 
         if res.status == 429:
+            will_close = getattr(res, "will_close", True)
             try:
                 body = res.read()
             except (OSError, HTTPException) as err:
-                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
-                return self._responded(502, error=f"upstream read failed: {err}")
-            finally:
                 res.close()
                 conn.close()
+                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
+                return self._responded(502, error=f"upstream read failed: {err}")
+            res.close()
+            if will_close:
+                conn.close()
+            else:
+                upstream.release_upstream(conn)
             return {"action": "switch", "code": "429",
                     "reason": upstream.describe_failure(429, body.decode("utf-8", "replace"))}
 
         if res.status != 200:
+            will_close = getattr(res, "will_close", True)
             try:
                 body = res.read()
             except (OSError, HTTPException) as err:
-                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
-                return self._responded(502, error=f"upstream read failed: {err}")
-            finally:
                 res.close()
                 conn.close()
+                self._send_json(502, {"error": {"message": f"upstream read failed: {err}", "type": "upstream_error"}})
+                return self._responded(502, error=f"upstream read failed: {err}")
+            res.close()
+            if will_close:
+                conn.close()
+            else:
+                upstream.release_upstream(conn)
             text = body.decode("utf-8", "replace")
             self._send_raw(res.status, "application/json; charset=utf-8", body)
             return self._responded(res.status, error=upstream.describe_failure(res.status, text),
@@ -346,16 +372,23 @@ class ProxyHandler(BaseHTTPRequestHandler):
         error_summary = None
         client_gone = False
         data_lines: list[str] = []
+        pending_bytes = 0
         try:
             for raw in res:
                 try:
                     self.wfile.write(raw)
-                    self.wfile.flush()
+                    pending_bytes += len(raw)
                 except (BrokenPipeError, ConnectionResetError, OSError):
                     client_gone = True
                     break
                 line = raw.decode("utf-8", "replace").rstrip("\r\n")
                 if line == "":
+                    try:
+                        self.wfile.flush()
+                        pending_bytes = 0
+                    except (BrokenPipeError, ConnectionResetError, OSError):
+                        client_gone = True
+                        break
                     data = "\n".join(data_lines)
                     data_lines = []
                     if data and data != "[DONE]":
@@ -367,12 +400,29 @@ class ProxyHandler(BaseHTTPRequestHandler):
                             terminal = upstream.classify_terminal_event(ev)
                             if terminal is not None:
                                 terminal_ok, terminal_payload, error_summary = terminal
-                elif line.startswith("data:"):
-                    data_lines.append(line[5:].lstrip(" "))
+                else:
+                    if pending_bytes >= 4096:
+                        try:
+                            self.wfile.flush()
+                            pending_bytes = 0
+                        except (BrokenPipeError, ConnectionResetError, OSError):
+                            client_gone = True
+                            break
+                    if line.startswith("data:"):
+                        data_lines.append(line[5:].lstrip(" "))
+            if not client_gone and pending_bytes > 0:
+                try:
+                    self.wfile.flush()
+                except (BrokenPipeError, ConnectionResetError, OSError):
+                    client_gone = True
         except (BrokenPipeError, ConnectionResetError, OSError):
             client_gone = True
         finally:
-            conn.close()
+            will_close = getattr(res, "will_close", True)
+            if not client_gone and not will_close:
+                upstream.release_upstream(conn)
+            else:
+                conn.close()
 
         res_body = json.dumps(terminal_payload, ensure_ascii=False) if terminal_payload is not None else None
         return self._responded(

@@ -582,19 +582,25 @@ export async function ensureLogFacets(db: any, dbState: any) {
     return dbState.logFacets;
   }
   const facetRes = await db
-    .prepare("SELECT alias, status FROM proxy_logs ORDER BY id DESC LIMIT ?")
+    .prepare(
+      "SELECT alias, status, COUNT(*) AS cnt " +
+        "FROM (SELECT alias, status FROM proxy_logs ORDER BY id DESC LIMIT ?) " +
+        "GROUP BY alias, status",
+    )
     .bind(PROXY_LOGS_CAP)
     .all();
   const rows = facetRes.results || [];
   const aliasSet = new Set<string>();
   const statusSet = new Set<number>();
+  let total = 0;
   for (const r of rows) {
+    total += Number(r.cnt) || 0;
     if (r.alias) aliasSet.add(r.alias);
     if (Number.isInteger(r.status)) statusSet.add(r.status);
   }
   dbState.logFacets = {
     headId,
-    total: rows.length,
+    total,
     aliases: [...aliasSet].sort(),
     statuses: [...statusSet].sort((a, b) => a - b),
   };
@@ -697,66 +703,68 @@ export async function handleGetProxyLogs(request: Request, env: any, url: URL, c
     });
   }
 
-  const windowRes = await db
-    .prepare(
-      "SELECT id, ts, alias, provider_type, method, path, model, stream, " +
-        "status, ttfb_ms, duration_ms, key_id, api_key, colo, error " +
-        "FROM proxy_logs ORDER BY id DESC LIMIT ?",
-    )
-    .bind(PROXY_LOGS_CAP)
-    .all();
+  const whereClauses: string[] = [];
+  const whereParams: any[] = [];
+  if (aliasFilter) {
+    whereClauses.push("alias = ?");
+    whereParams.push(aliasFilter);
+  }
+  if (statusFilter) {
+    if (statusFilter === "ok") {
+      whereClauses.push("status >= 200 AND status < 300");
+    } else if (statusFilter === "fail") {
+      whereClauses.push("(status < 200 OR status >= 300)");
+    } else {
+      const expectedCode = Number(statusFilter);
+      if (!Number.isInteger(expectedCode)) {
+        const facets = await ensureLogFacets(db, dbState);
+        return json({
+          ok: true,
+          logs: [],
+          total: 0,
+          page: 1,
+          page_size: PROXY_LOGS_PAGE_SIZE,
+          total_pages: 1,
+          facets: { aliases: facets.aliases, statuses: facets.statuses },
+        });
+      }
+      whereClauses.push("status = ?");
+      whereParams.push(expectedCode);
+    }
+  }
+  if (modelFilter) {
+    whereClauses.push("LOWER(COALESCE(model, '')) LIKE ?");
+    whereParams.push(`%${modelFilter.replace(/[\\%_]/g, "\\$&")}%`);
+    // Escape pattern with ESCAPE '\'
+    whereClauses[whereClauses.length - 1] = "LOWER(COALESCE(model, '')) LIKE ? ESCAPE '\\'";
+  }
+  if (toTs !== null) {
+    whereClauses.push("ts <= ?");
+    whereParams.push(toTs);
+  }
+
+  const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(" AND ")} ` : "";
+  const [facets, windowRes] = await Promise.all([
+    ensureLogFacets(db, dbState),
+    db
+      .prepare(
+        "SELECT id, ts, alias, provider_type, method, path, model, stream, " +
+          "status, ttfb_ms, duration_ms, key_id, api_key, colo, error " +
+          `FROM (SELECT * FROM proxy_logs ORDER BY id DESC LIMIT ?) ${whereSql}` +
+          "ORDER BY id DESC",
+      )
+      .bind(PROXY_LOGS_CAP, ...whereParams)
+      .all(),
+  ]);
 
   const windowRows = windowRes.results || [];
-  const aliasSet = new Set<string>();
-  const statusSet = new Set<number>();
-  let headId = 0;
-
-  for (const r of windowRows) {
-    if (r.id > headId) headId = r.id;
-    if (r.alias) aliasSet.add(r.alias);
-    if (Number.isInteger(r.status)) statusSet.add(r.status);
-  }
-  const aliases = [...aliasSet].sort();
-  const statuses = [...statusSet].sort((a: number, b: number) => a - b);
-  dbState.logFacets = {
-    headId,
-    total: windowRows.length,
-    aliases,
-    statuses,
-  };
-
-  const filtered = windowRows.filter((r: any) => {
-    if (aliasFilter && r.alias !== aliasFilter) return false;
-    if (statusFilter) {
-      const code = Number(r.status);
-      if (statusFilter === "ok") {
-        if (!(code >= 200 && code < 300)) return false;
-      } else if (statusFilter === "fail") {
-        if (code >= 200 && code < 300) return false;
-      } else {
-        const expectedCode = Number(statusFilter);
-        if (!Number.isInteger(expectedCode) || code !== expectedCode) {
-          return false;
-        }
-      }
-    }
-    if (keyFilter) {
-      const plain = String(r.api_key || "").toLowerCase();
-      const masked = maskKey(r.api_key || "").toLowerCase();
-      if (!plain.includes(keyFilter) && !masked.includes(keyFilter)) {
-        return false;
-      }
-    }
-    if (modelFilter) {
-      const model = String(r.model || "").toLowerCase();
-      if (!model.includes(modelFilter)) return false;
-    }
-    if (toTs !== null) {
-      const ts = Number(r.ts);
-      if (!Number.isFinite(ts) || ts > toTs) return false;
-    }
-    return true;
-  });
+  const filtered = keyFilter
+    ? windowRows.filter((r: any) => {
+        const plain = String(r.api_key || "").toLowerCase();
+        const masked = maskKey(r.api_key || "").toLowerCase();
+        return plain.includes(keyFilter) || masked.includes(keyFilter);
+      })
+    : windowRows;
 
   const total = filtered.length;
   const totalPages =
@@ -776,6 +784,6 @@ export async function handleGetProxyLogs(request: Request, env: any, url: URL, c
     page: currentPage,
     page_size: PROXY_LOGS_PAGE_SIZE,
     total_pages: totalPages,
-    facets: { aliases, statuses },
+    facets: { aliases: facets.aliases, statuses: facets.statuses },
   });
 }

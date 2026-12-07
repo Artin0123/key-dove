@@ -48,6 +48,10 @@ export const D1_SCHEMA = [
     "usage_error TEXT, " +
     "last_run_json TEXT, " +
     "updated_at INTEGER NOT NULL)",
+  "CREATE INDEX IF NOT EXISTS idx_proxy_logs_alias_status ON proxy_logs(alias, status)",
+  "CREATE INDEX IF NOT EXISTS idx_proxy_logs_ts ON proxy_logs(ts)",
+  "CREATE INDEX IF NOT EXISTS idx_codex_accounts_account_id ON codex_accounts(account_id)",
+  "CREATE INDEX IF NOT EXISTS idx_codex_accounts_enabled ON codex_accounts(enabled)",
 ];
 
 export const schemaReady = new WeakMap<object, boolean | Promise<void>>();

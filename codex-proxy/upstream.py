@@ -6,8 +6,10 @@
 import base64
 import hashlib
 import json
+import threading
 import time
 import uuid
+from collections import deque
 from http.client import HTTPConnection, HTTPSConnection
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -30,10 +32,43 @@ PROFILE_CLAIM = "https://api.openai.com/profile"
 # 測試可替換的連線工廠（預設直連 chatgpt.com 的 HTTPS）
 _conn_factory = HTTPSConnection
 _conn_timeout = UPSTREAM_TIMEOUT_S
+_pool_lock = threading.Lock()
+_pool: deque = deque()
+_MAX_POOL_SIZE = 8
 
 
 def open_upstream():
-    return _conn_factory(RESPONSES_HOST, timeout=_conn_timeout)
+    key = (_conn_factory, RESPONSES_HOST, _conn_timeout)
+    with _pool_lock:
+        while _pool:
+            conn, ckey = _pool.pop()
+            if ckey == key and getattr(conn, "sock", None) is not None:
+                conn._from_pool = True
+                return conn
+            try:
+                conn.close()
+            except Exception:
+                pass
+    conn = _conn_factory(RESPONSES_HOST, timeout=_conn_timeout)
+    conn._pool_key = key
+    conn._from_pool = False
+    return conn
+
+
+def release_upstream(conn) -> None:
+    if conn is None:
+        return
+    key = (_conn_factory, RESPONSES_HOST, _conn_timeout)
+    if getattr(conn, "_pool_key", None) == key and getattr(conn, "sock", None) is not None:
+        with _pool_lock:
+            if len(_pool) < _MAX_POOL_SIZE:
+                conn._from_pool = True
+                _pool.append((conn, key))
+                return
+    try:
+        conn.close()
+    except Exception:
+        pass
 
 
 def is_cloudflare_block(body: str) -> bool:

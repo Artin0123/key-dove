@@ -36,6 +36,21 @@ import {
 /** 每次搶不到租約的輪詢等待上限（約 15 秒後放棄，回傳最新值） */
 const REFRESH_POLL_ATTEMPTS = 15;
 let refreshPollDelayMs = 1_000;
+const inflightCodexRefreshes = new WeakMap<
+  object,
+  Map<string, Promise<{ status: number; body: any }>>
+>();
+
+function getInflightRefreshMap(
+  db: object,
+): Map<string, Promise<{ status: number; body: any }>> {
+  let map = inflightCodexRefreshes.get(db);
+  if (!map) {
+    map = new Map();
+    inflightCodexRefreshes.set(db, map);
+  }
+  return map;
+}
 
 export function codexTestHooks() {
   return {
@@ -456,19 +471,22 @@ export async function handleGetCodexSync(
   });
 }
 
-function refreshPayload(row: any): Response {
-  return json({
-    ok: true,
-    account: {
-      id: row.id,
-      access_token: row.access_token || "",
-      refresh_token: row.refresh_token || "",
-      id_token: row.id_token || "",
-      expires_at: Number(row.expires_at) || 0,
-      email: row.email || "",
-      plan_type: row.plan_type || "",
+function refreshData(row: any): { status: number; body: any } {
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      account: {
+        id: row.id,
+        access_token: row.access_token || "",
+        refresh_token: row.refresh_token || "",
+        id_token: row.id_token || "",
+        expires_at: Number(row.expires_at) || 0,
+        email: row.email || "",
+        plan_type: row.plan_type || "",
+      },
     },
-  });
+  };
 }
 
 async function getAccountRow(db: any, id: string): Promise<any | null> {
@@ -485,39 +503,18 @@ async function releaseLease(db: any, id: string): Promise<void> {
     .run();
 }
 
-/**
- * 雲端集中更新：先檢查 D1 是否已被其他端換新（仍有效直接回傳），
- * 再以 refreshing_until 原子租約互斥搶 20 秒租約後直連 auth.openai.com 換 token。
- */
-export async function handleCodexRefresh(
-  request: Request,
-  env: any,
+async function runCodexRefresh(
+  db: any,
   id: string,
-): Promise<Response> {
-  const blocked = await requireCodexD1(request, env);
-  if (blocked) return blocked;
-  const db = env.DB;
-  await ensureSchemaFor(db);
-
-  let body: any = null;
-  try {
-    body = await request.json();
-  } catch {
-    // 空 body 允許（force 預設 false）
-  }
-  const parsed = codexRefreshSchema.safeParse(body ?? {});
-  if (!parsed.success) {
-    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
-  }
-  const force = parsed.data.force === true;
-
+  force: boolean,
+): Promise<{ status: number; body: any }> {
   const freshEnough = (row: any) =>
     !!row.access_token &&
     Number(row.expires_at) - Date.now() >= REFRESH_MARGIN_MS;
 
   let row = await getAccountRow(db, id);
-  if (!row) return json({ error: "Not Found" }, 404);
-  if (!force && freshEnough(row)) return refreshPayload(row);
+  if (!row) return { status: 404, body: { error: "Not Found" } };
+  if (!force && freshEnough(row)) return refreshData(row);
   const initialAccessToken = row.access_token || "";
 
   for (let attempt = 0; attempt < REFRESH_POLL_ATTEMPTS; attempt++) {
@@ -535,11 +532,11 @@ export async function handleCodexRefresh(
       const current = await getAccountRow(db, id);
       if (!current) {
         await releaseLease(db, id);
-        return json({ error: "Not Found" }, 404);
+        return { status: 404, body: { error: "Not Found" } };
       }
       if (!force && freshEnough(current)) {
         await releaseLease(db, id);
-        return refreshPayload(current);
+        return refreshData(current);
       }
       try {
         const data = await requestRefresh(current.refresh_token);
@@ -574,7 +571,7 @@ export async function handleCodexRefresh(
             id,
           )
           .run();
-        return refreshPayload({
+        return refreshData({
           ...current,
           id_token: fields.id_token,
           access_token: fields.access_token,
@@ -586,31 +583,73 @@ export async function handleCodexRefresh(
       } catch (err: any) {
         await releaseLease(db, id);
         if (err instanceof CodexUpstreamError && err.kind === "refresh_invalid") {
-          return json(
-            { error: `refresh_invalid: ${err.message}`, code: "REFRESH_INVALID" },
-            401,
-          );
+          return {
+            status: 401,
+            body: { error: `refresh_invalid: ${err.message}`, code: "REFRESH_INVALID" },
+          };
         }
-        return json(
-          { error: err?.message || "token refresh failed" },
-          502,
-        );
+        return {
+          status: 502,
+          body: { error: err?.message || "token refresh failed" },
+        };
       }
     }
 
     // 搶不到租約：短暫輪詢重讀，期間若已被換新就直接回傳最新憑證
     await sleep(refreshPollDelayMs);
     row = await getAccountRow(db, id);
-    if (!row) return json({ error: "Not Found" }, 404);
+    if (!row) return { status: 404, body: { error: "Not Found" } };
     if (
       (row.access_token || "") !== initialAccessToken ||
       (!force && freshEnough(row))
     ) {
-      return refreshPayload(row);
+      return refreshData(row);
     }
   }
   // 放棄等待：回傳目前最新值（憑證可能仍舊，由呼叫端自行重試）
-  return refreshPayload(row);
+  return refreshData(row);
+}
+
+/**
+ * 雲端集中更新：先檢查 D1 是否已被其他端換新（仍有效直接回傳），
+ * 再以 refreshing_until 原子租約互斥搶 20 秒租約後直連 auth.openai.com 換 token。
+ * 同 isolate 內的併發請求直接共用同一個 inflight Promise，避免重複輪詢 D1。
+ */
+export async function handleCodexRefresh(
+  request: Request,
+  env: any,
+  id: string,
+): Promise<Response> {
+  const blocked = await requireCodexD1(request, env);
+  if (blocked) return blocked;
+  const db = env.DB;
+  await ensureSchemaFor(db);
+
+  let body: any = null;
+  try {
+    body = await request.json();
+  } catch {
+    // 空 body 允許（force 預設 false）
+  }
+  const parsed = codexRefreshSchema.safeParse(body ?? {});
+  if (!parsed.success) {
+    return json({ error: parsed.error.issues[0]?.message || "Invalid body" }, 400);
+  }
+  const force = parsed.data.force === true;
+
+  const inflightMap = getInflightRefreshMap(db);
+  const inflightKey = `${id}:${force ? 1 : 0}`;
+  let pending = inflightMap.get(inflightKey);
+  if (!pending) {
+    pending = runCodexRefresh(db, id, force).finally(() => {
+      if (inflightMap.get(inflightKey) === pending) {
+        inflightMap.delete(inflightKey);
+      }
+    });
+    inflightMap.set(inflightKey, pending);
+  }
+  const result = await pending;
+  return json(result.body, result.status);
 }
 
 export async function handleCodexOauth(
