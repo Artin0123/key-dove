@@ -87,7 +87,7 @@ export const postSettingsBodySchema = z.object({
   version: z.number().optional(),
 });
 
-// ── Codex 帳號端點（docs/codex-integration-plan-1205.md 第 6.2 節契約）──
+// ── Codex 帳號端點（docs/codex-integration-plan.md 第 6.2 節契約）──
 
 export const codexIdsSchema = z.object({
   ids: z

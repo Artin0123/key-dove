@@ -4,7 +4,7 @@
 
 `key-dove`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本地代理，
 把多個 Codex 帳號合併成一支 **OpenAI Responses API** 供外部 AI 客戶端使用。完整設計見
-`api-test/docs/codex-integration-plan-1205.md` 第 4 節。
+`api-test/docs/codex-integration-plan.md` 第 4 節。
 
 - 純 Python 標準庫（Tkinter / ThreadingHTTPServer / urllib / http.client），免虛擬環境、免 pip，支援高 DPI 與 Windows 原生深色標題列
 - 雙擊 `codex-proxy.exe`（4.5 KB csc.exe 啟動器）約 0.12 秒無黑窗開啟，可直接右鍵釘選到開始

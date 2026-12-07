@@ -3429,7 +3429,7 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
   assert.equal(d2.data.log.client_ip, "198.51.100.9");
 });
 
-// ── Codex accounts (D1-only, docs/codex-integration-plan-1205.md) ────────────
+// ── Codex accounts (D1-only, docs/codex-integration-plan.md) ────────────
 
 function cpaItem(overrides = {}) {
   return {

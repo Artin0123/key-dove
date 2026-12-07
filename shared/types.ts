@@ -97,7 +97,7 @@ export interface ProxyProviderState {
   keys: ProxyKeyItem[];
 }
 
-// ── Codex 帳號整合（docs/codex-integration-plan-1205.md 第 6.2 節契約）──
+// ── Codex 帳號整合（docs/codex-integration-plan.md 第 6.2 節契約）──
 
 export interface CodexUsageWindow {
   /** 來源欄位，例如 `primary`、`secondary`、`<limit_name>.primary` */

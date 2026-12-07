@@ -1,5 +1,8 @@
 # 專案架構與整體流程說明
 
+> 最後更新：2026-12-07
+> 維護狀態：持續維護
+
 本文件專為**第一次接觸本專案**的讀者設計，採由上而下、從宏觀到細節的閱讀順序，全面拆解系統的資料夾分工、跨端運作流程，以及最核心的**「測試儲存邏輯」**、**「D1 帳本流向」**與**「輪詢轉發設計」**：
 
 1. **一句話看懂專案**與**各資料夾內容功能**（精簡定位，不作冗餘逐檔流水帳）。
@@ -15,7 +18,7 @@
 
 - **日常巡檢**：在網頁後台維護各家 API 服務商的金鑰與模型清單，由每日自動排程（或「`测试结果`」頁手動觸發／本機執行）直接向各服務商 `api_base` 發送純非串流請求並發測試「每把金鑰 × 每個模型」，彙整可用金鑰、可用模型、總耗時、思考能力與失敗原因，並依服務商指紋自動對帳失效清單與發送 Discord 通知。
 - **對外直連轉發與請求記錄**：同一份服務商設定只要填上轉發別名，外部軟體與「`代理转发`」手動測試即可直接向服務商 `api_base` 發送請求（不再依賴 Cloudflare AI Gateway）。Worker 以單一執行體記憶體快照搭配游標輪流挑選未禁用金鑰、秒級即時刷新「最近使用」，並透過 `response.body.tee()` 與背景 `ctx.waitUntil` 零首字節阻塞重組 SSE 串流與寫入 D1 `proxy_logs`（保留最新 9,990 筆，供第五分頁「`请求记录`」檢索與排錯）。轉發期間遇錯會自動累計失敗次數、達門檻禁用並換下一把重試；待手動測試成功、人工按恢復或下次每日巡檢證實恢復後重新投入輪用。
-- **Codex 帳號整合與本地多帳號代理（D1 限定）**：於標題列提供 `API Key` / `Codex 账号` 切換器，以 D1 `codex_accounts` 為唯一帳號與 Token 帳本（雲端集中 Refresh ＋ 20 秒原子租約互斥），由 GHA 每日統一巡檢額度與保活（`codex_check.py`），並搭配零依賴本地視窗代理 `codex-proxy/` 對外提供 `http://127.0.0.1:<port>/v1/responses`（背景上報日誌至 `proxy_logs`，並與 API Key 共用 60 秒節流更新 `last_used_at` 與 `state_seq` 輪詢；詳見 [codex-integration-plan-1205.md](./codex-integration-plan-1205.md)）。
+- **Codex 帳號整合與本地多帳號代理（D1 限定）**：於標題列提供 `API Key` / `Codex 账号` 切換器，以 D1 `codex_accounts` 為唯一帳號與 Token 帳本（雲端集中 Refresh ＋ 20 秒原子租約互斥），由 GHA 每日統一巡檢額度與保活（`codex_check.py`），並搭配零依賴本地視窗代理 `codex-proxy/` 對外提供 `http://127.0.0.1:<port>/v1/responses`（背景上報日誌至 `proxy_logs`，並與 API Key 共用 60 秒節流更新 `last_used_at` 與 `state_seq` 輪詢；詳見 [codex-integration-plan.md](./codex-integration-plan.md)）。
 
 ---
 
@@ -58,7 +61,7 @@ api-test/
 | **`codex-proxy/`** | 零依賴本地 Codex 多帳號合併代理（純 Python 標準庫 Tkinter 視窗＋`ThreadingHTTPServer`＋4.5 KB C# 啟動器）。 | 連線雲端 `/api/codex/*` 同步帳號、集中刷新 token、背景上報日誌並對本機提供 `http://127.0.0.1:<port>/v1/responses`。 |
 | **`scripts/`** | 構建與語法檢查腳本：[build.mjs](../scripts/build.mjs)（統籌前後端 esbuild 打包）、[build-worker.mjs](../scripts/build-worker.mjs)、[build-frontend.mjs](../scripts/build-frontend.mjs) 與 [check-syntax.mjs](../scripts/check-syntax.mjs)。 | 0.05 秒內完成前後端雙重打包與語法檢核。 |
 | **`tests/`** | 放置全離線測試（[worker.test.mjs](../tests/worker.test.mjs) 與 [frontend.test.mjs](../tests/frontend.test.mjs) 透過 `npm test` 執行 111 項檢查；另有 Python 測試 `test_async_engine.py`、`test_codex_check.py`、`test_proxy.py`、`test_gui.py` 共 51 項）。 | 以記憶體 SQLite、模擬 `aiohttp` 與本地 mock 伺服器驗證前後端合約、Codex 流程、CSP 不變量與各項極限邊界。 |
-| **`docs/`** | 放置本架構說明（[architecture.md](./architecture.md)）、架構決策紀錄（[decision-modernization.md](./decision-modernization.md)、`decision-*.md`）與擴充計畫。 | 記錄各階段演進脈絡與設計約束。 |
+| **`docs/`** | 放置本架構說明（[architecture.md](./architecture.md)）、架構決策紀錄（[decision-modernization.md](./decision-modernization.md)、[decision.md](./decision.md)）與擴充計畫。 | 記錄各階段演進脈絡與設計約束。 |
 
 ---
 
@@ -267,7 +270,7 @@ flowchart TD
 | `POST /api/proxy/recover` | 「`代理转发`」單把點「`恢复`」（傳 `{ fp, id }`）或工具列點「`恢复所有密钥`」（傳 `{ fp, all: true }`） | 管理認證（限 D1 模式） | 將指定列（或該服務商所有 `disabled = 1` 列）清為 `disabled = 0, fail_count = 0`，並即時同步記憶體快照。 |
 | `POST /api/proxy/disable` | 「`代理转发`」單把點「`禁用`」（傳 `{ fp, id }`） | 管理認證（限 D1 模式） | 將指定列設為 `disabled = 1`（保留既有 `fail_count`），並即時同步記憶體快照。 |
 | `GET /api/proxy/logs` | 切換／篩選「`请求记录`」分頁，或點擊單筆開啟詳情彈窗／按需複製歷史舊鑰（`?id=`）；換頁為前端每頁 10 筆純客戶端操作，不打 API | 管理認證（限 D1 模式） | API Key 紀錄於列表模式僅回傳遮罩 `key_masked`，Codex 紀錄直接顯示帳號 Email（無複製鈕）；`?id=` 模式主鍵直查完整去敏內容、上游網址 `upstream_url`（Codex 自動解析為 `https://chatgpt.com/backend-api/codex/responses`）、`user_agent`、`client_ip` 與明文 `api_key`。 |
-| `/api/codex/*` | 前端 Codex 分頁、GHA `codex_check.py` 與本地 `codex-proxy/` | 管理認證（限 D1 模式） | 涵蓋帳號清單／啟停／刪除／匯入匯出、代理禁用與恢復、集中 Refresh（20 秒 `refreshing_until` 原子租約）、`sync`、`oauth`、`status` 與 `logs`（`POST /api/codex/logs` 順帶以 60 秒節流更新 `last_used_at` 並推進 `state_seq`；完整契約見 [codex-integration-plan-1205.md](./codex-integration-plan-1205.md) 第 6.2 節）。 |
+| `/api/codex/*` | 前端 Codex 分頁、GHA `codex_check.py` 與本地 `codex-proxy/` | 管理認證（限 D1 模式） | 涵蓋帳號清單／啟停／刪除／匯入匯出、代理禁用與恢復、集中 Refresh（20 秒 `refreshing_until` 原子租約）、`sync`、`oauth`、`status` 與 `logs`（`POST /api/codex/logs` 順帶以 60 秒節流更新 `last_used_at` 並推進 `state_seq`；完整契約見 [codex-integration-plan.md](./codex-integration-plan.md) 第 6.2 節）。 |
 | `* /proxy/{alias}/...` | 外部呼叫軟體送出 AI 請求 | `app_settings.proxy_password`（`Bearer` / `x-api-key` / `x-goog-api-key`） | 記憶體快照驗密與游標挑鑰 → 標頭淨化（剝除 `Location`/IP/Cookie）與 `redirect: "manual"` 直連上游 → 非 2xx 換鑰重試（最多 3 次，每次嘗試獨立寫入一筆紀錄） → `tee()` 串流直通並於 `ctx.waitUntil` 單次 `db.batch()` 寫入帳本與 `proxy_logs`（超過 9,990 筆自動清除）。 |
 
 ---

@@ -1,6 +1,6 @@
 """key-dove 面板 API 客戶端與背景上報器。
 
-端點契約對齊 src/codex-handlers.ts 實作（docs/codex-integration-plan-1205.md 第 3.3 / 6.2 節）：
+端點契約對齊 src/codex-handlers.ts 實作（docs/codex-integration-plan.md 第 3.3 / 6.2 節）：
   GET  /api/codex/sync                      → 啟用帳號 + test_model
   POST /api/codex/accounts/:id/refresh       → 雲端集中刷新（20 秒原子租約）
   POST /api/codex/status                    → 低頻狀態回寫（僅異常事件）

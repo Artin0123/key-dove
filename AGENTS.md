@@ -1,4 +1,5 @@
 - Keep this file to rules only — no commands, no deployment steps, no architecture prose. Those live in `package.json`, `README.md` and `docs/`, and a copy here goes stale the moment the code moves.
 - Never create `wrangler.toml`. All Cloudflare config is done in the dashboard.
 - Test against `?mock` or a local mock provider, never a real key.
-- `docs/decision-*.md` is maintained: selection rationale and trade-offs belong there, and when you change error grouping, dead keys, single-key reruns, sample clipping or auth, update it and rename it to the date of that update. Reference it by glob, never by its current filename. `README.md` carries only what an operator has to do.
+- Record the last-updated date and maintenance status at the top of each file in `docs/`. `docs/decision.md` is maintained for selection rationale and trade-offs (update it when changing error grouping, dead keys, single-key reruns, sample clipping or auth). `README.md` carries only what an operator has to do.
+- Write all Chinese copy in Traditional Chinese (zh-TW) with Taiwanese terms; keep English for proper nouns and technical identifiers (e.g. `Codex`, `OAuth`, `D1`, `KV`).

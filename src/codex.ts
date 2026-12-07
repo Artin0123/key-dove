@@ -1,6 +1,6 @@
 // Codex 帳號整合：上游常數、JWT claims、CPA JSON 與 token 刷新的純邏輯。
 // 常數與流程對齊 gpt-checker/src/lib/{openai,jwt,tokens,export,usage}.ts
-// 與 docs/codex-integration-plan-1205.md 第 6.1 節契約。
+// 與 docs/codex-integration-plan.md 第 6.1 節契約。
 // 注意：Cloudflare Edge 僅 auth.openai.com 可直連；chatgpt.com 會被 403 擋下，
 // 因此 Worker 端只做 token 刷新，usage / responses 一律由 GHA 與本地代理直連。
 

@@ -1,8 +1,8 @@
 # 架構現代化決策紀錄 (ADR: Modernization Stack)
 
-- **狀態**：已採用 (Accepted & Implemented)
-- **日期**：2026-11-29
-- **涵蓋範圍**：`src/`（Worker 後端）、`frontend/`（前端 UI）、`shared/`（型別與共用工具）、`scripts/`（構建流水線）、`tests/`（自動化回歸測試）
+> 最後更新：2026-11-29
+> 維護狀態：已封存（不再更新；已採用並實作）
+> 涵蓋範圍：`src/`（Worker 後端）、`frontend/`（前端 UI）、`shared/`（型別與共用工具）、`scripts/`（構建流水線）、`tests/`（自動化回歸測試）
 
 ---
 

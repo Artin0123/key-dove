@@ -1,5 +1,5 @@
 // Codex 帳號管理 API（嚴格限定 STORAGE_BACKEND=d1）。
-// 端點契約見 docs/codex-integration-plan-1205.md 第 3.3 / 6.2 節：
+// 端點契約見 docs/codex-integration-plan.md 第 3.3 / 6.2 節：
 // 驗證沿用 src/auth.ts 的 requireAuth()；驗證層不另建雙套邏輯。
 
 import { json, parseJsonObject, extractClientIp } from "./utils";

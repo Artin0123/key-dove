@@ -1,4 +1,4 @@
-"""上游常數（嚴格對齊 docs/codex-integration-plan-1205.md 第 6.1 節契約，禁止腦補）。"""
+"""上游常數（嚴格對齊 docs/codex-integration-plan.md 第 6.1 節契約，禁止腦補）。"""
 
 CLIENT_ID = "app_EMoamEEZ73f0CkXaXp7hrann"
 AUTH_URL = "https://auth.openai.com/oauth/authorize"

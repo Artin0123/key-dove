@@ -1,7 +1,8 @@
 # 失效密鑰狀態自動更新計畫（二段式群組同步方案）
 
-**文件日期**：2026-08-18  
-**狀態**：已實作（二段式群組同步；`public/_worker.js` 的 `syncDeadKeysFromResults`）  
+> 最後更新：2026-08-18
+> 維護狀態：已封存（不再更新；已實作）
+
 **目標**：在不影響失效時間（`expired_at`）與建檔時間（`created_at`）的前提下，精確同步最新測試的錯誤碼（`error_code`）與錯誤訊息（`error_detail`），並解決 Python 端去重 holder 與 KV 既有 holder 不一致的邊界問題。
 
 ---
