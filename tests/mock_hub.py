@@ -1,4 +1,4 @@
-"""本機 mock key-hub：實作 /api/codex/* 五個端點的測試替身（僅測試用）。"""
+"""本機 mock key-dove：實作 /api/codex/* 五個端點的測試替身（僅測試用）。"""
 
 import json
 import threading

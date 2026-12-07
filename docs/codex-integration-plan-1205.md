@@ -1,17 +1,17 @@
 # Codex 帳號整合與本地多帳號代理規劃書
 
 > 日期：2026-12-06  
-> 狀態：階段一（雲端 `key-hub`＋合併 GHA 巡檢）與階段二（本地代理）皆已完成；後續調整直接改以實際 API 實作為準
+> 狀態：階段一（雲端 `key-dove`＋合併 GHA 巡檢）與階段二（本地代理）皆已完成；後續調整直接改以實際 API 實作為準
 > 參考來源：[`Artin0123/gpt-checker`](https://github.com/Artin0123/gpt-checker) 既有實作與 `docs/pitfalls.md` 實測紀錄
 
 ---
 
 ## 1. 背景與核心目標
 
-目前 `gpt-checker` 獨立負責 ChatGPT / Codex 帳號管理、每日 GitHub Actions 巡檢額度與送 `"only reply 1."` 極簡保活訊息（舊稱「送 hi」，命名已全面更名 keepalive），而 `key-hub` 負責通用 API Key 測試、輪詢代理與請求日誌。本次規劃希望達成兩件事：
+目前 `gpt-checker` 獨立負責 ChatGPT / Codex 帳號管理、每日 GitHub Actions 巡檢額度與送 `"only reply 1."` 極簡保活訊息（舊稱「送 hi」，命名已全面更名 keepalive），而 `key-dove` 負責通用 API Key 測試、輪詢代理與請求日誌。本次規劃希望達成兩件事：
 
-1. **雲端整併進 `key-hub`**：將 `gpt-checker` 的帳號管理與每日巡檢整合進 `key-hub`（透過標題列切換 `API Key` / `Codex 账号` 共用「来源管理」「测试结果」「代理转发」與「应用设定」），改存進現有的 **Cloudflare D1**（取代 KV），統一入口、密碼與日誌檢視介面。
-2. **本地多帳號合併代理**：新增一支輕量本地 `.exe` 工具，以雲端 `key-hub` 為唯一帳號與 Token 帳本，對外提供單一 OpenAI **Responses API** 端點（`http://127.0.0.1:<port>/v1/responses`），將多個 Codex 帳號合併成一支 API 使用。
+1. **雲端整併進 `key-dove`**：將 `gpt-checker` 的帳號管理與每日巡檢整合進 `key-dove`（透過標題列切換 `API Key` / `Codex 账号` 共用「来源管理」「测试结果」「代理转发」與「应用设定」），改存進現有的 **Cloudflare D1**（取代 KV），統一入口、密碼與日誌檢視介面。
+2. **本地多帳號合併代理**：新增一支輕量本地 `.exe` 工具，以雲端 `key-dove` 為唯一帳號與 Token 帳本，對外提供單一 OpenAI **Responses API** 端點（`http://127.0.0.1:<port>/v1/responses`），將多個 Codex 帳號合併成一支 API 使用。
 
 ---
 
@@ -26,7 +26,7 @@
 
 ```mermaid
 flowchart LR
-    GHA["GitHub Actions<br/>每天定時保活＋查額度＋送極簡保活"] <--> Cloud["key-hub（Cloudflare Pages + D1）<br/>唯一 Token 帳本＋額度面板＋请求记录"]
+    GHA["GitHub Actions<br/>每天定時保活＋查額度＋送極簡保活"] <--> Cloud["key-dove（Cloudflare Pages + D1）<br/>唯一 Token 帳本＋額度面板＋请求记录"]
     Cloud <-->|"啟動拉取最新 token/額度<br/>過期統一請雲端 refresh<br/>停用狀態低頻寫回＋背景上報日誌"| Local["本地輕量代理（零依賴 Python Tkinter + 4.5 KB csc.exe 啟動器）<br/>http://127.0.0.1:8787/v1/responses"]
     Client["外部 AI 客戶端 / 腳本"] --> Local
     Local -->|"固定用同一帳號<br/>沒額度或達失敗門檻才換下一個"| OAI["chatgpt.com<br/>/backend-api/codex/responses"]
@@ -37,14 +37,14 @@ flowchart LR
 
 ---
 
-## 3. 雲端 `key-hub` 整合設計
+## 3. 雲端 `key-dove` 整合設計
 
 ### 3.1 儲存後端限定：僅 D1 模式顯示與啟用
 
-與現有 `key-hub` 的 Proxy 代理與請求日誌一致，**Codex 帳號功能嚴格限定在 `STORAGE_BACKEND=d1` 時才顯示分頁與開放 API**，不為 KV 維護降級相容層。
+與現有 `key-dove` 的 Proxy 代理與請求日誌一致，**Codex 帳號功能嚴格限定在 `STORAGE_BACKEND=d1` 時才顯示分頁與開放 API**，不為 KV 維護降級相容層。
 
 從 KV 改用 D1 的實質收益：
-1. **雲端集中 Refresh ＋ D1 短暫互斥鎖**：OpenAI 的 `refresh_token` 每次輪替舊值即作廢（重用會觸發 `refresh_token_reused`）。由於 `auth.openai.com` 可由 Cloudflare Edge 直連，將 refresh 統一收斂在 `key-hub` 執行，並搭配 D1 的 `refreshing_until` 原子租約互斥，徹底避免 GHA 與本地同時打 OpenAI 換 token，也消除「本地換完 token 卻在寫回前斷網遺失」的空窗。
+1. **雲端集中 Refresh ＋ D1 短暫互斥鎖**：OpenAI 的 `refresh_token` 每次輪替舊值即作廢（重用會觸發 `refresh_token_reused`）。由於 `auth.openai.com` 可由 Cloudflare Edge 直連，將 refresh 統一收斂在 `key-dove` 執行，並搭配 D1 的 `refreshing_until` 原子租約互斥，徹底避免 GHA 與本地同時打 OpenAI 換 token，也消除「本地換完 token 卻在寫回前斷網遺失」的空窗。
 2. **解除寫入額度瓶頸**：從 KV 免費版每日 1,000 次寫入，提升至 D1 免費版每日 100,000 列寫入，不再需要為省寫入次數維護複雜防抖與手動索引。
 3. **資料結構更乾淨**：免維護 `index:accounts`、`enabled` 等假索引，也無 `KV list()` 延遲問題。
 
@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
   - `alias = "codex"`
   - `provider_type = "codex"`
   - `api_key` 存放帳號 Email / 標籤（Codex 日誌在列表頁與詳情頁皆直接顯示完整帳號、隱藏複製鈕，詳情頁欄位標籤顯示「账号」、請求格式顯示 `POST /v1/responses`、請求上游固定解析為 `https://chatgpt.com/backend-api/codex/responses`、來源 IP 僅取真實請求 IP，不改動現有表結構）
-  - 如此可直接沿用 `key-hub` 現有的「请求记录」分頁檢視、篩選與展開詳情（供應商篩選清單中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`，詳情頁「供应商 / 格式」亦僅顯示 `codex`，不帶冗餘 `(codex)`）。
+  - 如此可直接沿用 `key-dove` 現有的「请求记录」分頁檢視、篩選與展開詳情（供應商篩選清單中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`，詳情頁「供应商 / 格式」亦僅顯示 `codex`，不帶冗餘 `(codex)`）。
 
 ### 3.3 後端模組隔離與 API 規劃
 
@@ -100,7 +100,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - `POST /api/codex/proxy/recover`：於「代理转发」手動恢復單支帳號或恢復全部已禁用帳號（設 `proxy_disabled = 0, fail_count = 0`）。
 - `POST /api/codex/import`：匯入 CPA JSON 格式（與匯出格式對稱）。
 - `GET /api/codex/export`：全部匯出為 CPA 格式 JSON。
-- 另於 `POST /api/settings` 校驗禁止一般 API Key 供應商將 `alias` 設為 `"codex"`；Discord Webhook 與 GitHub Actions URL 直接共用 `key-hub` 主設定，無須獨立 `/api/codex/config`。
+- 另於 `POST /api/settings` 校驗禁止一般 API Key 供應商將 `alias` 設為 `"codex"`；Discord Webhook 與 GitHub Actions URL 直接共用 `key-dove` 主設定，無須獨立 `/api/codex/config`。
 - *註：雲端不另做貼 callback 網址的備援 OAuth 流程；新帳號統一由本地一鍵 OAuth 上傳或雲端 CPA JSON 匯入寫入 D1，面板照常完整顯示與管理所有帳號。*
 
 #### GHA 與本地代理共用端點
@@ -112,7 +112,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 
 ### 3.4 前端與 GitHub Actions
 
-- **前端整合**：不另開第 6 個導覽分頁，而是在標題列「设定」左側放置 `API Key` / `Codex 账号` 全局切換器（僅 `storageBackend === "d1"` 時顯示）：於「来源管理」「测试结果」正常切換（切到 Codex 模式時「失效密钥」分頁不可點擊）；於跨模式共用的「代理转发」「请求记录」切換器兩邊均不選且禁用不可點；於僅屬 API Key 的「失效密钥」切換器固定呈現變灰的 `API Key` 且不可切換。「代理转发」只要来源管理中至少有 1 支 `enabled = 1` 的 Codex 帳號，供應商下拉即出現 `codex` 並固定排在第一位，選中時以 `本地端口` 取代 `测试模型`、顯示 `http://127.0.0.1:<port>/v1/responses`、隱藏雲端測試鈕與卡片複製鈕。另於「应用设定」將原「最多重试次数」更名為「`API Key 最多重试次数`」，區隔其僅適用於 API Key 輪詢重試。全部沿用 `key-hub` 既有設計風格與 CSP 規範。
+- **前端整合**：不另開第 6 個導覽分頁，而是在標題列「设定」左側放置 `API Key` / `Codex 账号` 全局切換器（僅 `storageBackend === "d1"` 時顯示）：於「来源管理」「测试结果」正常切換（切到 Codex 模式時「失效密钥」分頁不可點擊）；於跨模式共用的「代理转发」「请求记录」切換器兩邊均不選且禁用不可點；於僅屬 API Key 的「失效密钥」切換器固定呈現變灰的 `API Key` 且不可切換。「代理转发」只要来源管理中至少有 1 支 `enabled = 1` 的 Codex 帳號，供應商下拉即出現 `codex` 並固定排在第一位，選中時以 `本地端口` 取代 `测试模型`、顯示 `http://127.0.0.1:<port>/v1/responses`、隱藏雲端測試鈕與卡片複製鈕。另於「应用设定」將原「最多重试次数」更名為「`API Key 最多重试次数`」，區隔其僅適用於 API Key 輪詢重試。全部沿用 `key-dove` 既有設計風格與 CSP 規範。
 - **GitHub Actions**：合併進單一 workflow `.github/workflows/main.yml`（每日定時 `0 0 * * *` UTC ＋手動 `workflow_dispatch`，設 `concurrency` 避免並行 refresh），依序獨立執行 `codex_check.py`（查額度＋未倒數窗口送極簡保活訊息 `"only reply 1."`，KV 模式自動跳過）與 `async_test_keys.py`，全程涵蓋 `/api/run-status` 狀態，最後統一發送一則極簡 Discord 通知（`✅ 测试完成` / `❌ 测试失败或被取消`），避免同網址重複通知。
 
 ---
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 ### 4.2 功能邊界（嚴格防膨脹）
 
 #### 本地端只做 5 件事
-1. **極簡設定（`config.json`）**：記錄 `key-hub` 網址、密碼、本機監聽 port（預設 `8787`）、失敗禁用門檻，以及上次使用的帳號 ID（`active_account_id`）。
+1. **極簡設定（`config.json`）**：記錄 `key-dove` 網址、密碼、本機監聽 port（預設 `8787`）、失敗禁用門檻，以及上次使用的帳號 ID（`active_account_id`）。
 2. **本地 Responses API 轉發（`/v1/responses` ＋ `/v1/models`）**：
    - 轉發至 `https://chatgpt.com/backend-api/codex/responses`，自動補齊 `Authorization`、`ChatGPT-Account-Id`、`Originator`、`User-Agent`、`Version`、`session-id` 與 `store: false`、`instructions` 預設值（支援 `Content-Length` 與 `Transfer-Encoding: chunked`）。
    - 提供 `GET /v1/models` 回應（優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`），確保各類 AI 客戶端連線驗證不會報錯；僅監聽 `127.0.0.1:<port>` 並檢查 `Host` 標頭（免設本機驗證金鑰，客戶端金鑰隨意填即可）。
@@ -149,15 +149,15 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 異常禁用與 `last_used_at` 寫回：遇 `429`／額度用盡**單次即觸發**；其他非 `429` 錯誤單次請求亦僅對同一帳號嘗試一次、累計跨請求連續失敗達 `fail_threshold` 或憑證失效時觸發（理由：與 API Key 輪詢重試每次換不同把 Key 不同，Sticky 模式下若單次請求對同帳號連續重試 3 次，一次無效就會瞬間湊滿失敗次數直接禁用，讓 `fail_threshold` 失去防短暫波動緩衝的意義），先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景異步呼叫 `POST /api/codex/status` 將 `proxy_disabled: true` 與 `fail_count` 同步回 D1（**不動来源管理的 `enabled`**），後續可等每日 GHA 巡檢成功自動復原，或於「代理转发 → `codex`」手動恢復。正常轉發則於既有的 `POST /api/codex/logs` 順帶傳入 `account_id`，由雲端以 **60 秒節流**（與 API Key 共用同一套 `state_seq` 與寫入節流機制）在同一次 `db.batch()` 更新 `codex_accounts.last_used_at`，並讓「代理转发」每 5 秒輕量輪詢自動刷新。
 4. **Token 啟動同步、集中式刷新與本地即時額度**：
    - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token、`proxy_disabled` 與額度；**網頁端維持低頻只看每日巡檢快照，不做即時餘額同步**；本地視窗則可直接直連 `wham/usage` 呈現即時餘額（資料留在本機記憶體更新 UI，不高頻回寫 D1）。
-   - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-hub` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本地直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
+   - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-dove` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本地直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
 5. **本機 OAuth 一鍵登入 ＋ 原始 Payload 背景日誌上報**：
    - 點擊「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。
-   - 每次轉發完成後，背景異步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-hub`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「请求记录」分頁檢視本地客戶端看不到的原始請求／回應細節。
+   - 每次轉發完成後，背景異步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-dove`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「请求记录」分頁檢視本地客戶端看不到的原始請求／回應細節。
 
 #### 階段二實作補充（2026-12-06 交付時確立的具體語意）
 
 - **跨帳號重試範圍**：`429` 與 `refresh_invalid` 觸發「禁用＋切換」後，當次請求會對新帳號重試（每支帳號單次請求最多嘗試一次，全部耗盡才回 `429`／`503`）；其他非 `429` 錯誤不跨帳號重試，僅累計 `fail_count`（單回應直接透傳上游狀態碼與內文），達門檻後影響的是「之後的請求」。
-- **`401` 處理**：先經雲端強制刷新（`force: true`）後對同一帳號重試一次；刷新回 `REFRESH_INVALID` 視同憑證失效走「禁用＋切換」；`key-hub` 連不上屬基礎設施問題，回 `502` 給客戶端且不計帳號失敗次數。
+- **`401` 處理**：先經雲端強制刷新（`force: true`）後對同一帳號重試一次；刷新回 `REFRESH_INVALID` 視同憑證失效走「禁用＋切換」；`key-dove` 連不上屬基礎設施問題，回 `502` 給客戶端且不計帳號失敗次數。
 - **`fail_count` 與 `last_used_at` 生命週期**：`fail_count` 於本機記憶體累計、成功一次即歸零，僅在禁用事件透過 `POST /api/codex/status` 寫回 D1；`last_used_at` 則隨每次 `POST /api/codex/logs` 帶上 `account_id` 由雲端即時更新記憶體並以 **60 秒節流**寫入 D1（與 API Key 一致），同時推進 `state_seq` 供「代理转发」每 5 秒輪詢同步。
 - **非串流失敗事件**：`response.failed / incomplete / cancelled` 照實回傳整顆 `response` 物件（HTTP 200，`status` 欄位表達失敗）；`error` 事件回 `502`。串流模式一律透傳原始 SSE。
 - **表格顯示**：「主要／次要」顯示剩餘額度 %（`100 - usedPercent`），優先採本機直連 `wham/usage` 的即時值，無資料時退回雲端快照，再無則顯示 `—`；無額度資料的帳號在自動挑選時視同 100% 剩餘。
@@ -165,23 +165,23 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 - **早期拒絕回應**（`403` Host 檢查／`404`／`400`）一律 `Connection: close`，避免未消化的請求 body 被 keep-alive 誤解析。
 - **模組分工**：`codex-proxy/` 內為 `constants.py` → `config.py` → `hub.py`（面板 API 客戶端＋背景上報器）→ `accounts.py`（Sticky 狀態機）→ `upstream.py`（直連／SSE）→ `proxy.py` → `oauth.py` → `gui.py`＋`main.py`；測試併入 `api-test/tests/`，以 `mock_hub.py`＋`mock_upstream.py` 端對端驗證（永不使用真實帳號）。
 
-#### 堅決不做在本地的功能（全部留在 `key-hub` 網頁）
+#### 堅決不做在本地的功能（全部留在 `key-dove` 網頁）
 - 帳號刪除、批次啟用/停用、CPA JSON 匯入/匯出
-- 歷史請求日誌查詢、篩選與詳情檢視（統一回 `key-hub` 的「请求记录」分頁看）
+- 歷史請求日誌查詢、篩選與詳情檢視（統一回 `key-dove` 的「请求记录」分頁看）
 - Discord Webhook 設定與 GHA 巡檢排程控制
 
 ---
 
 ## 5. 建議推進順序
 
-1. **階段一：雲端 `key-hub` 整合（已完成）**
+1. **階段一：雲端 `key-dove` 整合（已完成）**
    - 新增 D1 `codex_accounts` 表（含 `enabled`、`proxy_disabled`、`fail_count`、`last_used_at`、`refreshing_until`）與 `src/codex*.ts` 後端 API（含雲端集中 refresh、兩層狀態與巡檢成功自動復原、CPA JSON 匯入/全部匯出、日誌上報與保留別名 `"codex"` 防護；省略雲端貼網址 OAuth）。
    - 於標題列整合 `API Key` / `Codex 账号` 切換器，實作 `CodexTab.tsx`、將 `codex` 整合進「代理转发」（有啟用帳號才出現）、於「应用设定」將「最多重试次数」改為「`API Key 最多重试次数`」，並將 `codex_check.py` 合併進 `.github/workflows/main.yml` 統一執行與通知。
-   - 從舊 `gpt-checker` 匯出帳號 CPA JSON 匯入至 `key-hub`，驗證每日巡檢與 Discord 通知正常後即可停用舊站。
+   - 從舊 `gpt-checker` 匯出帳號 CPA JSON 匯入至 `key-dove`，驗證每日巡檢與 Discord 通知正常後即可停用舊站。
 2. **階段二：本地零依賴 Python 代理工具（已完成）**
-   - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-hub` 的 `/api/codex/*` 端點。（專案位於 `api-test/codex-proxy/` 子資料夾，測試併入 `api-test/tests/`）
+   - 建立獨立輕量多模組專案（純標準庫 `Tkinter / ttk` ＋ `ThreadingHTTPServer` ＋ `urllib/http.client` ＋ 4.5 KB `csc.exe` 隱形啟動器），對接 `key-dove` 的 `/api/codex/*` 端點。（專案位於 `api-test/codex-proxy/` 子資料夾，測試併入 `api-test/tests/`）
    - 實作背景執行緒 `/v1/responses` 透傳（含 `/v1/models` 與 `chunked` 請求支援）、執行緒安全的 Sticky 額度切換與低頻狀態回寫、雲端集中 token refresh、`localhost:1455` 一鍵 OAuth（先綁埠再開瀏覽器）、以及跨執行緒安全的同視窗帳號額度表格與小併發即時額度刷新。
-   - 編譯 4.5 KB 啟動器 `.exe`（可直接右鍵釘選到開始，免 PyInstaller、免虛擬環境），完成端對端實測（30 項單元與整合測試，全程對本機 mock key-hub 與 mock 上游，永不使用真實帳號）。
+   - 編譯 4.5 KB 啟動器 `.exe`（可直接右鍵釘選到開始，免 PyInstaller、免虛擬環境），完成端對端實測（30 項單元與整合測試，全程對本機 mock key-dove 與 mock 上游，永不使用真實帳號）。
 
 ---
 
@@ -229,7 +229,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   ```
 - **`usage_json` 結構**（對齊 `gpt-checker/src/lib/usage.ts`）：
   `{ "fetchedAt": 1765000000, "planType": "plus", "windows": [{ "name": "primary", "usedPercent": 12, "windowSeconds": 18000, "resetAt": 1765018000, "resetAfterSeconds": 18000 }] }`
-- **各端點統一回傳 `{ "ok": true, ... }`，錯誤統一回傳 `{ "error": "..." }`**（對齊現有 `key-hub`）：
+- **各端點統一回傳 `{ "ok": true, ... }`，錯誤統一回傳 `{ "error": "..." }`**（對齊現有 `key-dove`）：
   - `GET /api/codex/accounts` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, expires_at, enabled, proxy_disabled, fail_count, last_used_at, usage, usage_error, last_run, updated_at }] }`（不含任何明文 token）。
   - `POST /api/codex/accounts/enabled` → Body：`{ ids: string[], enabled: boolean }`。
   - `POST /api/codex/accounts/delete` → Body：`{ ids: string[] }`。
@@ -244,7 +244,7 @@ KEEPALIVE_PROMPT = "only reply 1."
 - **本地 `config.json` 固定鍵名**：
   ```json
   {
-    "hub_url": "https://your-key-hub.pages.dev",
+    "hub_url": "https://your-key-dove.pages.dev",
     "password": "",
     "port": 8787,
     "fail_threshold": 3,
@@ -263,7 +263,7 @@ KEEPALIVE_PROMPT = "only reply 1."
 - **设定**：直接整合於既有 `SettingsDialog.tsx`（共用 Discord Webhook 與 GitHub Actions URL；原「最多重试次数」更名為「`API Key 最多重试次数`」）。
 
 #### 本地 Tkinter 視窗（`api-test/codex-proxy/` 子資料夾；測試併入 `api-test/tests/`）
-- 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-hub` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
+- 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-dove` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
 - 視窗僅包含以下 2 塊（**禁止新增 Log 檢視區、設定編輯彈窗、系統托盤、暗亮切換或額外分頁**）：
   ```text
   +-------------------------------------------------------------------+
@@ -273,7 +273,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   | b@example.com      | free   | 100%    | 100%    | 待命            |
   | c@example.com      | plus   |   0%    |  10%    | 已停用          |
   +-------------------------------------------------------------------+
-  | [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 key-hub] 127.0.0.1:8787 |
+  | [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 key-dove] 127.0.0.1:8787 |
   +-------------------------------------------------------------------+
   ```
 
@@ -282,4 +282,4 @@ KEEPALIVE_PROMPT = "only reply 1."
 1. **禁止更動既有核心**：不得修改現有 `src/proxy.ts`、`src/auth.ts` 驗證行為、`key_state` 與 `proxy_logs` 資料表結構；不得建立 `wrangler.toml`（遵守 `AGENTS.md`）。
 2. **禁止補做已明文砍掉的功能**：不得實作雲端貼網址 OAuth、不得支援 CPA JSON 以外的匯入格式、不得新增 `cooldown_until` 自動冷卻恢復、不得新增本機代理驗證金鑰。
 3. **禁止引入額外依賴**：本地 Python 代理嚴禁使用任何第三方套件、不得建立虛擬環境（venv）或 `requirements.txt`；所有功能僅使用 Python 標準庫。
-4. **禁止跨階段混做**：階段一（雲端 `key-hub`）與階段二（本地 Python 代理）各自獨立交付與驗證；階段一完成並通過既有測試後，再以實際 API 實作為準推進階段二。
+4. **禁止跨階段混做**：階段一（雲端 `key-dove`）與階段二（本地 Python 代理）各自獨立交付與驗證；階段一完成並通過既有測試後，再以實際 API 實作為準推進階段二。

@@ -374,7 +374,7 @@ export function App() {
       <div id="auth-overlay" class="auth-overlay active">
         <section class="auth-card">
           <div>
-            <h1>KEY HUB</h1>
+            <h1>KEY DOVE</h1>
             <p class="muted">输入管理密码以继续。</p>
           </div>
           <div class="auth-row">
@@ -415,7 +415,7 @@ export function App() {
 
       <header class="topbar">
         <div class="topbar-left">
-          <h1>KEY HUB</h1>
+          <h1>KEY DOVE</h1>
         </div>
         <button
           id="mobile-menu-btn"

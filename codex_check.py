@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Codex 帐号每日巡检（GitHub Actions）。
 
-流程（对齐 gpt-checker/scripts/runner.ts，但 token 刷新统一由 key-hub 云端执行）：
+流程（对齐 gpt-checker/scripts/runner.ts，但 token 刷新统一由 key-dove 云端执行）：
   GET /api/codex/sync 取启用帐号
     → 需要时 POST /api/codex/accounts/:id/refresh 换新 token（云端集中刷新）
     → GET chatgpt.com/backend-api/wham/usage 查额度（401 则强制刷新后重试一次）
@@ -61,7 +61,7 @@ def describe_failure(status, body):
     return f"{status} {compact}" if compact else str(status)
 
 
-# ── key-hub 面板 API client ─────────────────────────────────────────────────
+# ── key-dove 面板 API client ─────────────────────────────────────────────────
 
 BASE = os.environ.get("PAGES_URL", "").rstrip("/")
 PASSWORD = os.environ.get("ADMIN_PASSWORD", "")
@@ -128,7 +128,7 @@ def refresh_via_hub(account_id, force=False):
 # ── 上游直连（GHA runner 可达 chatgpt.com）──────────────────────────────────
 
 def fetch_usage(access_token, account_id):
-    """GET wham/usage → 额度快照（结构与 key-hub usage_json 契约一致）。"""
+    """GET wham/usage → 额度快照（结构与 key-dove usage_json 契约一致）。"""
     req = Request(
         USAGE_URL,
         headers={

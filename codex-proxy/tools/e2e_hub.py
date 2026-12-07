@@ -1,4 +1,4 @@
-"""端對端驗證用：起一個含 2 個假帳號的 mock key-hub，把 URL 寫進 e2e-ports.json 後常駐。
+"""端對端驗證用：起一個含 2 個假帳號的 mock key-dove，把 URL 寫進 e2e-ports.json 後常駐。
 
 僅供人工驗證 codex-proxy.exe 用（python tools/e2e_hub.py），結束時直接砍掉行程。
 """

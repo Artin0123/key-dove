@@ -80,7 +80,7 @@ def codex_claims(token: str | None) -> dict:
     }
 
 
-# ── 額度查詢（GET wham/usage，結構與 key-hub usage_json 契約一致）──────────
+# ── 額度查詢（GET wham/usage，結構與 key-dove usage_json 契約一致）──────────
 
 def parse_window(name: str, raw) -> dict | None:
     if not isinstance(raw, dict):

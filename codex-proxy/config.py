@@ -1,7 +1,7 @@
 """極簡設定：config.json 僅存規劃書第 6.2 節固定的 5 個鍵，不多不少。
 
 {
-  "hub_url": "https://your-key-hub.pages.dev",
+  "hub_url": "https://your-key-dove.pages.dev",
   "password": "",
   "port": 8787,
   "fail_threshold": 3,

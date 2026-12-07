@@ -1,4 +1,4 @@
-"""整合測試：mock key-hub + mock 上游，端對端驗證代理轉發、Sticky 故障轉移、
+"""整合測試：mock key-dove + mock 上游，端對端驗證代理轉發、Sticky 故障轉移、
 狀態回寫與日誌上報（永不使用真實帳號或金鑰）。"""
 
 import json

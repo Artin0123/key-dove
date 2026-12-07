@@ -21,13 +21,13 @@ DEFAULT_KEEPALIVE_MODEL = "gpt-6-luna"
 # access token 到期前 5 分鐘內需要刷新（margin 由雲端 /refresh 端點一併檢查）
 REFRESH_MARGIN_MS = 5 * 60 * 1000
 
-# 逾時：上游轉發（SSE 可能長時間逐塊回來）、額度查詢、key-hub 面板、OAuth 等待
+# 逾時：上游轉發（SSE 可能長時間逐塊回來）、額度查詢、key-dove 面板、OAuth 等待
 UPSTREAM_TIMEOUT_S = 300
 USAGE_TIMEOUT_S = 25
 HUB_TIMEOUT_S = 30
 OAUTH_WAIT_S = 300
 
-# 上報 key-hub 的 req/res payload 客戶端預截斷（雲端 sanitizeLogBody 上限 65536 字元）
+# 上報 key-dove 的 req/res payload 客戶端預截斷（雲端 sanitizeLogBody 上限 65536 字元）
 LOG_BODY_MAX_CHARS = 60000
 
 # refresh token 已無法使用的錯誤訊息特徵（refresh_token_reused 需特別處理）

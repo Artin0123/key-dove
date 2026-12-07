@@ -151,7 +151,7 @@ class App:
         self.btn_sync = self._button(btns, "同步雲端", self.on_sync)
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
-        self.btn_open = self._button(btns, "開啟 key-hub", self.on_open_hub)
+        self.btn_open = self._button(btns, "開啟 key-dove", self.on_open_hub)
         tk.Label(btns, textvariable=self.status_var, bg=BG, fg=MUTED,
                  font=(FONT_FAMILY, FONT_SIZE), anchor="e").pack(
             side="right", padx=(round(8 * scale), 0))
@@ -250,8 +250,8 @@ class App:
                 "請先用記事本開啟以下設定檔：\n"
                 f"{path}\n\n"
                 "填入這兩項後存檔：\n"
-                '• "hub_url"：你的 key-hub 網址（例如 "https://your-key-hub.pages.dev"）\n'
-                '• "password"：key-hub 的 ADMIN_PASSWORD\n\n'
+                '• "hub_url"：你的 key-dove 網址（例如 "https://your-key-dove.pages.dev"）\n'
+                '• "password"：key-dove 的 ADMIN_PASSWORD\n\n'
                 "存檔後直接點擊「同步雲端」即可。",
             )
             return False
@@ -355,7 +355,7 @@ class App:
             disabled = bool(acct.proxy_disabled)
         if disabled:
             messagebox.showinfo(
-                "codex-proxy", "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-hub「代理转发」手動恢復。")
+                "codex-proxy", "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理转发」手動恢復。")
             return
         if self.manager.set_active_manual(selected):
             config.set_active_account(selected)
@@ -369,7 +369,7 @@ class App:
                 "codex-proxy",
                 "請先用記事本開啟以下設定檔並填入 \"hub_url\"：\n"
                 f"{path}\n\n"
-                '例如："hub_url": "https://your-key-hub.pages.dev"',
+                '例如："hub_url": "https://your-key-dove.pages.dev"',
             )
             return
         webbrowser.open(cfg["hub_url"])

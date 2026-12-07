@@ -57,7 +57,7 @@ export function SettingsDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           content:
-            "🔔 **KEY HUB**：这是一条测试通知。如果您看到此消息，表示 Webhook 已成功连线！",
+            "🔔 **KEY DOVE**：这是一条测试通知。如果您看到此消息，表示 Webhook 已成功连线！",
         }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

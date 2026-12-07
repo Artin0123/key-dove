@@ -1,4 +1,4 @@
-# KEY HUB
+# KEY DOVE
 
 多 Provider、多 Key × 多 Model 并发测试与代理转发工具。
 
@@ -6,7 +6,7 @@ Cloudflare Pages（管理界面、API 与转发网关）+ GitHub Actions（每�
 
 完整项目架构与整体流程见 [docs/architecture.md](./docs/architecture.md)；设计决策、取舍与实作注意事项见 `docs/decision-*.md`。
 
-<img src="https://iili.io/oxzL4El.png" alt="key hub.pages.dev " border="0">
+<img src="https://iili.io/oxzL4El.png" alt="key dove.pages.dev " border="0">
 
 ---
 
@@ -32,7 +32,7 @@ GitHub Actions 定时或手动触发
 
 调用方软件
       ↓  POST /proxy/{别名}/v1/chat/completions
-key-hub 从内存快照按游标轮选未禁用密钥（秒级实时刷新最近使用）
+key-dove 从内存快照按游标轮选未禁用密钥（秒级实时刷新最近使用）
       ↓  直连服务商 api_base（非 2xx 换钥重试最多 3 次 ＋ 失败计数／达上限禁用）
       └─ 背景批量写入 key_state 与 proxy_logs（SSE 流自动重组正文／思考／工具调用）
 ```
