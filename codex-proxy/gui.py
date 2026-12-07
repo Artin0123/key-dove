@@ -26,7 +26,7 @@ FG = "#e2e8f0"
 MUTED = "#94a3b8"
 ACCENT = "#38bdf8"
 SELECTED = "#334155"
-FONT_FAMILY = "Microsoft JhengHei UI"
+FONT_FAMILY = "Microsoft YaHei"
 FONT_SIZE = 11
 
 COLUMNS = ("email", "plan", "primary", "secondary", "status")
@@ -61,8 +61,8 @@ def apply_dark_titlebar(root: tk.Tk) -> None:
         if dwm(hwnd, 20, ctypes.byref(value), ctypes.sizeof(value)) != 0:
             dwm(hwnd, 19, ctypes.byref(value), ctypes.sizeof(value))
         # Win11 (22000+) 對齊 BG (#0f172a → BGR 0x002a170f) 與 FG (#e2e8f0 → 0x00f0e8e2)；Win10 安全忽略
-        caption_bg = ctypes.c_int(0x002a170f)
-        caption_fg = ctypes.c_int(0x00f0e8e2)
+        caption_bg = ctypes.c_int(0x002A170F)
+        caption_fg = ctypes.c_int(0x00F0E8E2)
         dwm(hwnd, 35, ctypes.byref(caption_bg), ctypes.sizeof(caption_bg))
         dwm(hwnd, 36, ctypes.byref(caption_fg), ctypes.sizeof(caption_fg))
     except Exception:
@@ -99,7 +99,15 @@ def _scale_tk(root: tk.Tk) -> float:
 
 
 class App:
-    def __init__(self, root: tk.Tk, manager, hub_client, reporter, proxy_port: int, proxy_ctx=None):
+    def __init__(
+        self,
+        root: tk.Tk,
+        manager,
+        hub_client,
+        reporter,
+        proxy_port: int,
+        proxy_ctx=None,
+    ):
         self.root = root
         self.manager = manager
         self.hub = hub_client
@@ -122,34 +130,69 @@ class App:
         # ── 第 1 塊：帳號表格 ───────────────────────────────────────────
         style = ttk.Style()
         style.theme_use("clam")
-        style.configure("Treeview", background=CARD, fieldbackground=CARD,
-                        foreground=FG, rowheight=round(30 * scale), borderwidth=0,
-                        font=(FONT_FAMILY, FONT_SIZE))
+        style.configure(
+            "Treeview",
+            background=CARD,
+            fieldbackground=CARD,
+            foreground=FG,
+            rowheight=round(30 * scale),
+            borderwidth=0,
+            font=(FONT_FAMILY, FONT_SIZE),
+        )
         style.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        style.configure("Treeview.Heading", background="#0b1220", foreground=MUTED,
-                        borderwidth=0, relief="flat",
-                        font=(FONT_FAMILY, FONT_SIZE, "bold"))
-        style.map("Treeview", background=[("selected", SELECTED)],
-                  foreground=[("selected", FG)])
+        style.configure(
+            "Treeview.Heading",
+            background="#0b1220",
+            foreground=MUTED,
+            borderwidth=0,
+            relief="flat",
+            font=(FONT_FAMILY, FONT_SIZE, "bold"),
+        )
+        style.map(
+            "Treeview",
+            background=[("selected", SELECTED)],
+            foreground=[("selected", FG)],
+        )
         style.map("Treeview.Heading", background=[("active", "#0b1220")])
-        style.configure("Dark.Horizontal.TScrollbar",
-                        background=CARD, troughcolor="#0b1220",
-                        bordercolor=BORDER, arrowcolor=MUTED,
-                        relief="flat", borderwidth=0)
-        style.map("Dark.Horizontal.TScrollbar",
-                  background=[("active", SELECTED), ("pressed", BORDER)])
+        style.configure(
+            "Dark.Horizontal.TScrollbar",
+            background=CARD,
+            troughcolor="#0b1220",
+            bordercolor=BORDER,
+            arrowcolor=MUTED,
+            relief="flat",
+            borderwidth=0,
+        )
+        style.map(
+            "Dark.Horizontal.TScrollbar",
+            background=[("active", SELECTED), ("pressed", BORDER)],
+        )
 
         self._cell_font = tkfont.Font(root=root, family=FONT_FAMILY, size=FONT_SIZE)
-        self._head_font = tkfont.Font(root=root, family=FONT_FAMILY, size=FONT_SIZE, weight="bold")
+        self._head_font = tkfont.Font(
+            root=root, family=FONT_FAMILY, size=FONT_SIZE, weight="bold"
+        )
 
         mid = tk.Frame(root, bg=BORDER, padx=1, pady=1)
-        mid.pack(fill="both", expand=True, padx=pad_x, pady=(round(12 * scale), round(6 * scale)))
+        mid.pack(
+            fill="both",
+            expand=True,
+            padx=pad_x,
+            pady=(round(12 * scale), round(6 * scale)),
+        )
         mid.grid_rowconfigure(0, weight=1)
         mid.grid_columnconfigure(0, weight=1)
-        self.hscroll = ttk.Scrollbar(mid, orient="horizontal", style="Dark.Horizontal.TScrollbar")
+        self.hscroll = ttk.Scrollbar(
+            mid, orient="horizontal", style="Dark.Horizontal.TScrollbar"
+        )
         self._hscroll_visible = False
-        self.tree = ttk.Treeview(mid, columns=COLUMNS, show="headings", selectmode="browse",
-                                 xscrollcommand=self._on_xscroll)
+        self.tree = ttk.Treeview(
+            mid,
+            columns=COLUMNS,
+            show="headings",
+            selectmode="browse",
+            xscrollcommand=self._on_xscroll,
+        )
         self.hscroll.configure(command=self.tree.xview)
         self.tree.tag_configure("odd", background=CARD_ALT)
         self.tree.tag_configure("even", background=CARD)
@@ -158,9 +201,9 @@ class App:
             anchor = "w" if col == "email" else "center"
             self.tree.heading(col, text=heading, anchor=anchor)
             w = round(BASE_COL_WIDTHS[col] * scale)
-            self.tree.column(col, width=w, minwidth=w,
-                             anchor=anchor,
-                             stretch=(col == "email"))
+            self.tree.column(
+                col, width=w, minwidth=w, anchor=anchor, stretch=(col == "email")
+            )
         self.tree.grid(row=0, column=0, sticky="nsew")
 
         # ── 第 2 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
@@ -171,9 +214,14 @@ class App:
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
         self.btn_open = self._button(btns, "開啟 key-dove", self.on_open_hub)
-        tk.Label(btns, textvariable=self.status_var, bg=BG, fg=MUTED,
-                 font=(FONT_FAMILY, FONT_SIZE), anchor="e").pack(
-            side="right", padx=(round(8 * scale), 0))
+        tk.Label(
+            btns,
+            textvariable=self.status_var,
+            bg=BG,
+            fg=MUTED,
+            font=(FONT_FAMILY, FONT_SIZE),
+            anchor="e",
+        ).pack(side="right", padx=(round(8 * scale), 0))
 
         root.update_idletasks()
         win_w = max(round(660 * scale), root.winfo_reqwidth())
@@ -189,11 +237,21 @@ class App:
 
     def _button(self, parent, text, command):
         s = self._scale
-        btn = tk.Button(parent, text=text, command=command, bg=CARD, fg=FG,
-                        activebackground=SELECTED, activeforeground=FG,
-                        bd=0, highlightthickness=0,
-                        padx=round(14 * s), pady=round(6 * s), cursor="hand2",
-                        font=(FONT_FAMILY, FONT_SIZE))
+        btn = tk.Button(
+            parent,
+            text=text,
+            command=command,
+            bg=CARD,
+            fg=FG,
+            activebackground=SELECTED,
+            activeforeground=FG,
+            bd=0,
+            highlightthickness=0,
+            padx=round(14 * s),
+            pady=round(6 * s),
+            cursor="hand2",
+            font=(FONT_FAMILY, FONT_SIZE),
+        )
         btn.pack(side="left", padx=(0, round(8 * s)))
         return btn
 
@@ -275,10 +333,17 @@ class App:
         rows = self.manager.snapshot()
         for idx, row in enumerate(rows):
             self.tree.insert(
-                "", "end", iid=row["id"],
+                "",
+                "end",
+                iid=row["id"],
                 tags=("odd" if idx % 2 else "even",),
-                values=(row["email"], row["plan_type"] or "—",
-                        row["primary"], row["secondary"], row["status"]),
+                values=(
+                    row["email"],
+                    row["plan_type"] or "—",
+                    row["primary"],
+                    row["secondary"],
+                    row["status"],
+                ),
             )
         self._fit_columns(rows)
         if selected and self.tree.exists(selected):
@@ -324,7 +389,9 @@ class App:
             return
         with self.manager.lock:
             previous = self.manager.active_id
-        self.manager.reset_from_sync(accounts, active_hint=previous or config.load()["active_account_id"])
+        self.manager.reset_from_sync(
+            accounts, active_hint=previous or config.load()["active_account_id"]
+        )
         with self.manager.lock:
             if self.manager.active_id and self.manager.active_id != previous:
                 config.set_active_account(self.manager.active_id)
@@ -366,7 +433,9 @@ class App:
         if not targets:
             return
         with ThreadPoolExecutor(max_workers=min(2, len(targets))) as pool:
-            futures = [pool.submit(self._fetch_one_usage, acct, gen) for acct in targets]
+            futures = [
+                pool.submit(self._fetch_one_usage, acct, gen) for acct in targets
+            ]
             for fut in futures:
                 try:
                     fut.result()
@@ -390,7 +459,10 @@ class App:
         except Exception as err:
             self.put("error", f"OAuth 登入失敗：{err}")
             return
-        self.put("info", f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端。")
+        self.put(
+            "info",
+            f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端。",
+        )
         self._sync_worker()
 
     def on_set_active(self) -> None:
@@ -405,7 +477,9 @@ class App:
             disabled = bool(acct.proxy_disabled)
         if disabled:
             messagebox.showinfo(
-                "codex-proxy", "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理轉發」手動恢復。")
+                "codex-proxy",
+                "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理轉發」手動恢復。",
+            )
             return
         if self.manager.set_active_manual(selected):
             config.set_active_account(selected)
@@ -417,7 +491,7 @@ class App:
         if not cfg["hub_url"]:
             messagebox.showinfo(
                 "codex-proxy",
-                "請先用記事本開啟以下設定檔並填入 \"hub_url\"：\n"
+                '請先用記事本開啟以下設定檔並填入 "hub_url"：\n'
                 f"{path}\n\n"
                 '例如："hub_url": "https://your-key-dove.pages.dev"',
             )
