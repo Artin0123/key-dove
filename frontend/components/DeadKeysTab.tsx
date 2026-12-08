@@ -271,7 +271,7 @@ export function DeadKeysTab({
         </label>
 
         <label class="field dk-filter-field--key">
-          <span class="field-label">Key 搜尋</span>
+          <span class="field-label">KEY 搜尋</span>
           <input
             type="search"
             id="dk-f-key"
@@ -306,6 +306,14 @@ export function DeadKeysTab({
                 >
                   供應商<span class="sort-indicator">{sortArrow("host")}</span>
                 </th>
+                <th
+                  class="dk-code-col"
+                  scope="col"
+                  data-sort="code"
+                  onClick={() => toggleSort("code")}
+                >
+                  狀態碼<span class="sort-indicator">{sortArrow("code")}</span>
+                </th>
                 <th class="dk-key-col" scope="col">
                   KEY
                 </th>
@@ -316,14 +324,6 @@ export function DeadKeysTab({
                   onClick={() => toggleSort("date")}
                 >
                   失效時間<span class="sort-indicator">{sortArrow("date")}</span>
-                </th>
-                <th
-                  class="dk-code-col"
-                  scope="col"
-                  data-sort="code"
-                  onClick={() => toggleSort("code")}
-                >
-                  狀態碼<span class="sort-indicator">{sortArrow("code")}</span>
                 </th>
                 <th class="dk-msg-col" scope="col">
                   錯誤訊息
@@ -340,6 +340,7 @@ export function DeadKeysTab({
                         {hostLabelMap.get(dk.provider_host) || dk.provider_host}
                       </span>
                     </td>
+                    <td class="dk-code-col">{dk.error_code}</td>
                     <td class="dk-key-col">
                       <div class="dk-key-line">
                         <code class="dk-key-cell" title={dk.api_key}>
@@ -354,7 +355,6 @@ export function DeadKeysTab({
                         {formatDate(dk.expired_at || dk.fail_time || dk.created_at)}
                       </span>
                     </td>
-                    <td class="dk-code-col">{dk.error_code}</td>
                     <td class="dk-msg-col">
                       <div class="dk-msg-line">
                         {errMsg ? (

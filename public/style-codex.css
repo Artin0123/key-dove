@@ -277,9 +277,11 @@
     color: var(--text-muted);
 }
 
-/* Align row-2 port input (4-char label without info icon) with row-1 provider select (3-char label + 17.1rem). */
+/* Align row-2 port input (5-char label without info icon) with row-1 provider
+   select (3-char label + 17.1rem): 17.1rem − 2 × 14px (two extra CJK glyphs
+   at var(--text-sm)) = 15.35rem, so 帳號狀態 sits right under 轉發地址. */
 .proxy-codex-port-input {
-    width: 16.225rem;
+    width: 15.35rem;
 }
 
 @media (max-width: 1024px) {

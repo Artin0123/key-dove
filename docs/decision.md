@@ -86,7 +86,7 @@
 
 ### 5.2 前端：純唯讀診斷清單
 
-- **常駐四篩選**：「供應商」「狀態碼」「Key 搜尋」「時間早於」（`table-layout: fixed`）；首欄固定為「編號」序號，無勾選、無刪除鈕、無確認彈窗；每筆必帶整數狀態碼（上游 HTTP 狀態碼、逾時 `499` 或連線異常 `500`）。
+- **常駐四篩選**：「供應商」「狀態碼」「KEY 搜尋」「時間早於」（`table-layout: fixed`）；首欄固定為「編號」序號，無勾選、無刪除鈕、無確認彈窗；每筆必帶整數狀態碼（上游 HTTP 狀態碼、逾時 `499` 或連線異常 `500`）。
 - **遮罩**：桌機 `maskKey()`（左 6＋1～3 `*`＋後 3）、手機 `maskKeyMobile()`（左 6＋1～3 `*`＋後 1）；篩選下拉依 `fp` 呈現「`名稱 - 格式`」，表格欄位維持 `providerDisplayName()`（`別名 || host`）。
 - **桌機平面下拉增強**：`enhanceSelect()` 於桌機漸進強化為自繪選單（依實測寬度鎖定），手機與觸控端退回原生 `<select>`。
 
@@ -161,12 +161,12 @@
 
 ### 8.2 瀏覽器憑證採無狀態 HttpOnly Session Cookie
 
-| 候選方案 | 不採用或採用理由 |
-|---|---|
-| `localStorage` ＋ Bearer | 直接存放 `ADMIN_PASSWORD`，一次 XSS 即永久外洩且無法在網址列直開 API |
-| HTTP Basic Auth | 缺乏標準登出語意，憑證會被快取至關閉瀏覽器且無法用 `SameSite` |
-| 簽章 Query Token | 暴露於瀏覽器歷史、Referer 與存取日誌 |
-| Cloudflare Access | 強綁 Dashboard 額外設定，GHA 端須改用 Service Token |
+| 候選方案                           | 不採用或採用理由                                                                                                                                                                                             |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `localStorage` ＋ Bearer           | 直接存放 `ADMIN_PASSWORD`，一次 XSS 即永久外洩且無法在網址列直開 API                                                                                                                                         |
+| HTTP Basic Auth                    | 缺乏標準登出語意，憑證會被快取至關閉瀏覽器且無法用 `SameSite`                                                                                                                                                |
+| 簽章 Query Token                   | 暴露於瀏覽器歷史、Referer 與存取日誌                                                                                                                                                                         |
+| Cloudflare Access                  | 強綁 Dashboard 額外設定，GHA 端須改用 Service Token                                                                                                                                                          |
 | **無狀態 HttpOnly Cookie（採用）** | XSS 無法竊取、支援即時登出與網址列直開 JSON；採 `<到期毫秒>.<HMAC>` 避免每次請求多讀一次 KV（及受最終一致性影響）。代價：無法個別撤銷單一 cookie，全域撤銷須更換 `ADMIN_PASSWORD` 或調升 `SESSION_VERSION`。 |
 
 `localStorage` 僅保留不具認證效力的 `atk_signed_in` 旗標，供首次繪製前預先隱藏登入遮罩避免閃爍；真正驗證於 `bootstrap()` 請求 `/api/settings` 完成。供指令碼與 GHA 的 Bearer 路徑不變。

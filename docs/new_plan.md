@@ -100,12 +100,12 @@ function truncate(s, n = 120) {
 
 ### 2.3 後端 API（`_worker.js`）
 
-| Route | 功能 |
-|---|---|
-| `GET /api/dead-keys` | 讀取全部 dead_keys，需 auth |
-| `POST /api/dead-keys` | 新增一筆，自動 key 去重 + error_detail 去重 |
-| `PUT /api/dead-keys?id=xxx` | 編輯指定紀錄 |
-| `DELETE /api/dead-keys?id=xxx` | 刪除指定紀錄 |
+| Route                          | 功能                                        |
+| ------------------------------ | ------------------------------------------- |
+| `GET /api/dead-keys`           | 讀取全部 dead_keys，需 auth                 |
+| `POST /api/dead-keys`          | 新增一筆，自動 key 去重 + error_detail 去重 |
+| `PUT /api/dead-keys?id=xxx`    | 編輯指定紀錄                                |
+| `DELETE /api/dead-keys?id=xxx` | 刪除指定紀錄                                |
 
 ### 2.4 前端 UI
 
@@ -162,7 +162,7 @@ function truncate(s, n = 120) {
 **篩選面板互動**：
 - 漏斗按鈕 toggle 展開/收合篩選面板
 - 網域下拉：**同步 `state.settings.providers`** — 新增/刪除供應商時，此下拉式清單也會跟著更新（與測試結果頁的邏輯一致）
-- Key 搜尋：即時模糊匹配（`includes`）
+- KEY 搜尋：即時模糊匹配（`includes`）
 - 時間：兩個 `<input type="date">`
   - 兩個都選同一天 → 只篩選該天的紀錄
   - 選不同天 → 篩選區間內（含首尾）的紀錄
@@ -190,12 +190,12 @@ function truncate(s, n = 120) {
 
 **`error_reason` 取值優先序（Python 端決定）**：
 
-| 情境 | `error_reason` 值 |
-|---|---|
-| 供應商回傳可解析訊息 | `error_detail.message` / `msg` / `raw`（第一筆失敗紀錄的） |
-| 無任何可解析訊息 + 401/403 | `Key 專屬硬傷 (Hard Failure - 401)` 或 `...(403)`（fallback） |
+| 情境                                 | `error_reason` 值                                                |
+| ------------------------------------ | ---------------------------------------------------------------- |
+| 供應商回傳可解析訊息                 | `error_detail.message` / `msg` / `raw`（第一筆失敗紀錄的）       |
+| 無任何可解析訊息 + 401/403           | `Key 專屬硬傷 (Hard Failure - 401)` 或 `...(403)`（fallback）    |
 | 無訊息 + 部分模型被其他 Key 證實健康 | `全盤軟失效 (測試的所有模型均失敗，但部分模型被其他Key證實健康)` |
-| 無訊息 + 全網皆敗 | `全部模型皆無回應 (無法斷定是Key的問題，因全網皆敗)` |
+| 無訊息 + 全網皆敗                    | `全部模型皆無回應 (無法斷定是Key的問題，因全網皆敗)`             |
 
 > `error_reason` 在 Python 端即截斷至 200 字元（避免 KV 膨脹），前端再截到 120 字元顯示；完整原文永遠可從該組第一筆的 `error_detail` 取得。
 
@@ -364,14 +364,14 @@ for k, records in results.items():
 
 `async_test_keys.py` L738-750 那套人工歸類的說明文字（含 per-model 的 `key_errors`）全部移除，改為顯示供應商原文：
 
-| Status Code | 改造前顯示 | 改造後顯示（來自 `error_detail.message`，示意） |
-|---|---|---|
-| 401 | `Key 專屬硬傷 (Hard Failure - 401)` | `401 · Incorrect API key provided: sk-xxxx...xxxx` |
-| 403 | `Key 專屬硬傷 (Hard Failure - 403)` | `403 · Your account is not active, please check...` |
-| 402 | `Unknown Error` | `402 · 餘額不足，請充值後重試` |
-| 429 | `頻控限流或回應逾時 (Rate Limit / Timeout - 429)` | `429 · Rate limit reached for requests` |
-| 400 / 404 | `模型不支援或不存在 (400)` | `404 · The model 'xxx' does not exist` |
-| 其他 | `Unknown Error` | 供應商原文；非 JSON 時取 `raw` 前 512 字元 |
+| Status Code | 改造前顯示                                        | 改造後顯示（來自 `error_detail.message`，示意）     |
+| ----------- | ------------------------------------------------- | --------------------------------------------------- |
+| 401         | `Key 專屬硬傷 (Hard Failure - 401)`               | `401 · Incorrect API key provided: sk-xxxx...xxxx`  |
+| 403         | `Key 專屬硬傷 (Hard Failure - 403)`               | `403 · Your account is not active, please check...` |
+| 402         | `Unknown Error`                                   | `402 · 餘額不足，請充值後重試`                      |
+| 429         | `頻控限流或回應逾時 (Rate Limit / Timeout - 429)` | `429 · Rate limit reached for requests`             |
+| 400 / 404   | `模型不支援或不存在 (400)`                        | `404 · The model 'xxx' does not exist`              |
+| 其他        | `Unknown Error`                                   | 供應商原文；非 JSON 時取 `raw` 前 512 字元          |
 
 > 這正是改造的主要動機：402（餘額不足）原本被歸進 `Unknown Error`，看不出真實死因；改用原文後直接顯示供應商說的話。若供應商連 body 都沒回（純連線失敗、空 body），`error_detail` 為 `{}`、`pick_error_message` 回 `None`，此時才 fallback 回原本的說明文字，行為與現況一致。
 
@@ -379,12 +379,12 @@ for k, records in results.items():
 
 ## 四、修改檔案清單
 
-| 檔案 | 改動 |
-|---|---|
-| `public/index.html` | 新增第三個 tab 按鈕 + `tab-deadkeys` section + dead key 編輯 modal + dead key 錯誤訊息 modal |
-| `public/app.js` | 新增 `truncate` 工具、`loadDeadKeys`、`renderDeadKeysTable`、篩選邏輯、CRUD 函式、error detail modal；修改 `renderInvalidGroups` 移除 `failed_models_details`、標題改真實訊息 + 📋 按鈕 |
-| `public/style.css` | 新增 dead keys tab 的表格、篩選面板、表單、漏斗按鈕樣式 |
-| `public/_worker.js` | 新增 `GET/POST/PUT/DELETE /api/dead-keys` 四個 route handler |
+| 檔案                 | 改動                                                                                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `public/index.html`  | 新增第三個 tab 按鈕 + `tab-deadkeys` section + dead key 編輯 modal + dead key 錯誤訊息 modal                                                                                                               |
+| `public/app.js`      | 新增 `truncate` 工具、`loadDeadKeys`、`renderDeadKeysTable`、篩選邏輯、CRUD 函式、error detail modal；修改 `renderInvalidGroups` 移除 `failed_models_details`、標題改真實訊息 + 📋 按鈕                     |
+| `public/style.css`   | 新增 dead keys tab 的表格、篩選面板、表單、漏斗按鈕樣式                                                                                                                                                    |
+| `public/_worker.js`  | 新增 `GET/POST/PUT/DELETE /api/dead-keys` 四個 route handler                                                                                                                                               |
 | `async_test_keys.py` | 新增 `parse_error_body` / `pick_error_message`；record 新增 `error_body`；`invalid_output` 移除 `failed_models_details`、`error_reason` 改真實訊息、新增 `error_code` + `error_detail`（同訊息只留第一筆） |
 
 ---

@@ -336,7 +336,7 @@ export function LogsTab({
         </label>
 
         <label class="field logs-filter-field--key">
-          <span class="field-label">金鑰或帳號搜尋</span>
+          <span class="field-label">KEY / 帳號搜尋</span>
           <input
             type="search"
             id="logs-f-key"
@@ -377,7 +377,7 @@ export function LogsTab({
                     模型
                   </th>
                   <th class="logs-key-col" scope="col">
-                    金鑰或帳號
+                    KEY / 帳號
                   </th>
                   <th class="logs-latency-col" scope="col">
                     耗時
