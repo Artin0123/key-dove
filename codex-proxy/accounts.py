@@ -76,7 +76,8 @@ class Account:
 
 
 class AccountManager:
-    def __init__(self, fail_threshold: int, hub_client=None, on_disable=None):
+    def __init__(self, fail_threshold: int = 3, hub_client=None, on_disable=None):
+        """fail_threshold 預設 3；帳號同步（reset_from_sync）時由面板「失敗禁用門檻」隨帳號一併覆寫。"""
         self.fail_threshold = max(1, int(fail_threshold))
         self.hub = hub_client          # 雲端集中更新用（None 時 ensure_fresh 直接跳過）
         self.on_disable = on_disable   # (account_id, fail_count, reason) → 背景寫回 D1
@@ -88,8 +89,11 @@ class AccountManager:
 
     # ── 同步與挑選 ──────────────────────────────────────────────────────────
 
-    def reset_from_sync(self, rows: list, active_hint: str = "") -> None:
+    def reset_from_sync(self, rows: list, active_hint: str = "", fail_threshold: int | None = None) -> None:
+        """套用雲端同步結果：帳號清單與面板「失敗禁用門檻」同一把鎖內原子落地（含啟動時的自動同步）。"""
         with self.lock:
+            if fail_threshold is not None:
+                self.fail_threshold = max(1, int(fail_threshold))
             accounts: dict[str, Account] = {}
             order: list[str] = []
             for row in rows:

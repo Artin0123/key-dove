@@ -1,7 +1,7 @@
 # Codex 帳號整合與本機多帳號代理規劃書
 
-> 最後更新：2026-12-06
-> 維護狀態：已封存（不再更新；階段一與階段二皆已完成，後續調整以實際 API 實作為準）
+> 最後更新：2026-12-09
+> 維護狀態：持續維護（階段一與階段二皆已完成，後續調整以實際 API 實作為準）
 > 參考來源：[`Artin0123/gpt-checker`](https://github.com/Artin0123/gpt-checker) 既有實作與 `docs/pitfalls.md` 實測紀錄
 
 ---
@@ -90,7 +90,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 ### 3.3 後端模組隔離與 API 規劃
 
 所有 Codex 邏輯獨立放置於 `src/codex.ts`、`src/codex-handlers.ts`，不與現有 `src/proxy.ts`、`src/settings.ts` 混寫。  
-驗證層直接沿用既有 `src/auth.ts` 的 `requireAuth()`（已統一支援面板 `Cookie` 與 `Authorization: Bearer <ADMIN_PASSWORD>`），不另建雙套驗證邏輯；所有端點皆為 D1 限定。
+驗證層：面板瀏覽器與 GHA 巡檢沿用既有 `src/auth.ts` 的 `requireAuth()`（`Cookie` 或 `Authorization: Bearer <ADMIN_PASSWORD>`；KV 模式據此收 `503 CODEX_DISABLED` 優雅跳過）；codex-proxy 本機代理另可以「設定 → 代理轉發金鑰」（`Authorization: Bearer <proxy_password>`，與 `/proxy/*` 同一把）驗證，不另建第二套設定介面；所有端點皆為 D1 限定。
 
 #### 面板管理端點
 - `GET /api/codex/accounts`：列出帳號（不含明文 token）與最新額度／啟用／轉發禁用／失敗次數／巡檢狀態。
@@ -113,7 +113,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 ### 3.4 前端與 GitHub Actions
 
 - **前端整合**：不另開第 6 個導覽分頁，而是在標題列「設定」左側放置 `API Key` / `Codex 帳號` 全域切換器（僅 `storageBackend === "d1"` 時顯示）：於「來源管理」「測試結果」正常切換（切到 Codex 模式時「失效金鑰」分頁不可點選）；於跨模式共用的「代理轉發」「請求紀錄」切換器兩邊均不選且禁用不可點；於僅屬 API Key 的「失效金鑰」切換器固定呈現變灰的 `API Key` 且不可切換。「代理轉發」只要來源管理中至少有 1 支 `enabled = 1` 的 Codex 帳號，供應商下拉即出現 `codex` 並固定排在第一位，選中時以 `本機連接埠` 取代 `測試模型`、顯示 `http://127.0.0.1:<port>/v1/responses`、隱藏雲端測試鈕與卡片複製鈕。另於「應用設定」將原「最多重試次數」更名為「`API Key 最多重試次數`」，區隔其僅適用於 API Key 輪詢重試。全部沿用 `key-dove` 既有設計風格與 CSP 規範。
-- **GitHub Actions**：合併進單一 workflow `.github/workflows/main.yml`（每日定時 `0 0 * * *` UTC ＋手動 `workflow_dispatch`，設 `concurrency` 避免並行 refresh），依序獨立執行 `codex_check.py`（查額度＋未倒數視窗送極簡保活訊息 `"only reply 1."`，KV 模式自動跳過）與 `async_test_keys.py`，全程涵蓋 `/api/run-status` 狀態，最後統一傳送一則極簡 Discord 通知（`✅ 測試完成` / `❌ 測試失敗或被取消`），避免同網址重複通知。
+- **GitHub Actions**：合併進單一 workflow `.github/workflows/main.yml`（每日定時 `0 0 * * *` UTC ＋手動 `workflow_dispatch`，設 `concurrency` 避免並行 refresh），依序獨立執行 `codex_check.py`（查額度＋未倒數視窗送極簡保活訊息 `"only reply 1."`，以 admin Bearer 認證，KV 模式自動跳過）與 `async_test_keys.py`，全程涵蓋 `/api/run-status` 狀態，最後統一傳送一則極簡 Discord 通知（`✅ 測試完成` / `❌ 測試失敗或被取消`），避免同網址重複通知。
 
 ---
 
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 ### 4.2 功能邊界（嚴格防膨脹）
 
 #### 本機端只做 5 件事
-1. **極簡設定（`config.json`）**：紀錄 `key-dove` 網址、密碼、本機監聽 port（預設 `8787`）、失敗禁用門檻，以及上次使用的帳號 ID（`active_account_id`）。
+1. **極簡設定（`config.json`）**：紀錄 `key-dove` 網址、代理轉發金鑰、本機監聽 port（預設 `8787`），以及上次使用的帳號 ID（`active_account_id`）。失敗禁用門檻不在本檔——由面板「設定」的「失敗禁用門檻」統一管理（與 API Key 代理共用），經 `GET /api/codex/sync` 帶給本機即時套用。
 2. **本機 Responses API 轉發（`/v1/responses` ＋ `/v1/models`）**：
    - 轉發至 `https://chatgpt.com/backend-api/codex/responses`，自動補齊 `Authorization`、`ChatGPT-Account-Id`、`Originator`、`User-Agent`、`Version`、`session-id` 與 `store: false`、`instructions` 預設值（支援 `Content-Length` 與 `Transfer-Encoding: chunked`）。
    - 提供 `GET /v1/models` 回應（優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`），確保各類 AI 客戶端連線驗證不會報錯；僅監聽 `127.0.0.1:<port>` 並檢查 `Host` 標頭（免設本機驗證金鑰，客戶端金鑰隨意填即可）。
@@ -236,7 +236,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   - `POST /api/codex/proxy/disable` → Body：`{ id: string }`（設 `proxy_disabled = 1`，保留 `fail_count`）。
   - `POST /api/codex/proxy/recover` → Body：`{ id: string }` 或 `{ all: true }`（設 `proxy_disabled = 0, fail_count = 0`）。
   - `POST /api/codex/import` → Body：裸陣列 `CpaItem[]`、`{ accounts: CpaItem[] }` 或單筆 `CpaItem`，以 `account_id`（無則 `email`）去重 upsert。
-  - `GET /api/codex/sync` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, id_token, access_token, refresh_token, expires_at, enabled, proxy_disabled, fail_count, last_used_at, usage, updated_at }], test_model: "gpt-6-luna" }`（僅回傳 `enabled = 1` 帳號，並帶出「來源管理」設定的每日巡檢模型 ID）。
+  - `GET /api/codex/sync` → `{ ok: true, accounts: [{ id, email, account_id, plan_type, id_token, access_token, refresh_token, expires_at, enabled, proxy_disabled, fail_count, last_used_at, usage, updated_at }], test_model: "gpt-6-luna", fail_threshold: 3 }`（僅回傳 `enabled = 1` 帳號，並帶出「來源管理」設定的每日巡檢模型 ID；`fail_threshold` 為面板「設定」的「失敗禁用門檻」〔與 API Key 代理共用〕，本機代理同步時即時套用。認證：`requireAuth()`〔Cookie／admin Bearer〕或 `Bearer` 代理轉發金鑰）。
   - `POST /api/codex/accounts/:id/refresh` → Body：`{ force?: boolean }`。若 D1 裡 `expires_at - Date.now() >= 5 * 60 * 1000` 且非 `force`，直接回傳現有憑證；否則以 `UPDATE codex_accounts SET refreshing_until = ? WHERE id = ? AND refreshing_until < ?` 搶 20 秒租約（搶不到則短暫輪詢重讀後回傳最新值）。回傳 `{ ok: true, account: { id, access_token, refresh_token, id_token, expires_at, email, plan_type } }`。
   - `POST /api/codex/accounts/oauth` → Body：單筆 CPA 欄位物件（含 `access_token`、`refresh_token`、`id_token`、`account_id`、`email`、`plan_type`、`expires_at`），依 `account_id` upsert（並重設 `enabled = 1, proxy_disabled = 0, fail_count = 0`）。
   - `POST /api/codex/status` → Body：`{ updates: [{ id, usage?: object|null, usage_error?: string|null, last_run?: object|null, proxy_disabled?: boolean, fail_count?: number, last_used_at?: number, recover_if_ok?: boolean }] }`（只更新有傳入的欄位；GHA 巡檢成功帶 `recover_if_ok: true` 時自動將 `proxy_disabled = 0, fail_count = 0` 復原，巡檢失敗不禁用；本機代理異常時回寫 `proxy_disabled: true` 與 `fail_count`）。
@@ -245,9 +245,8 @@ KEEPALIVE_PROMPT = "only reply 1."
   ```json
   {
     "hub_url": "https://your-key-dove.pages.dev",
-    "password": "",
+    "proxy_password": "",
     "port": 8787,
-    "fail_threshold": 3,
     "active_account_id": ""
   }
   ```
@@ -264,18 +263,25 @@ KEEPALIVE_PROMPT = "only reply 1."
 
 #### 本機 Tkinter 視窗（`api-test/codex-proxy/` 子資料夾；測試併入 `api-test/tests/`）
 - 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-dove` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
-- 視窗僅包含以下 2 塊（**禁止新增 Log 檢視區、設定編輯彈窗、系統托盤、暗亮切換或額外分頁**）：
+- 視窗由上而下僅包含以下 4 塊（**禁止新增 Log 檢視區、系統托盤、暗亮切換或額外分頁；所有提示與錯誤一律顯示於狀態列，不使用任何彈窗**）：
   ```text
   +-------------------------------------------------------------------+
-  | Email              | 等級   | 主要    | 次要    | 狀態            |
-  | ------------------ | ------ | ------- | ------- | --------------- |
-  | a@example.com      | plus   |  88%    |  65%    | 使用中          |
-  | b@example.com      | free   | 100%    | 100%    | 待命            |
-  | c@example.com      | plus   |   0%    |  10%    | 已停用          |
+  | Email         | 等級 | 主要 | 次要 | 狀態   |
+  | ------------- | ---- | ---- | ---- | ------ |
+  | a@example.com | plus | 88%  | 65%  | 使用中 |
+  | b@example.com | free | 100% | 100% | 待命   |
+  | c@example.com | plus | 0%   | 10%  | 已停用 |
   +-------------------------------------------------------------------+
-  | [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 key-dove] 127.0.0.1:8787 |
+  | KEY DOVE 連結 [ https://your-key-dove.pages.dev                   ] |
+  | 代理轉發金鑰 [ 於 key-dove「設定」填寫                          ] |
+  | 本地連接埠 [ 8787                                             ] |
+  +-------------------------------------------------------------------+
+  | [儲存] [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 KEY DOVE] 127.0.0.1:8787 |
+  +-------------------------------------------------------------------+
+  | 狀態列（同步中…／同步完成／同步雲端失敗：…／請先填入連結與密碼）      |
   +-------------------------------------------------------------------+
   ```
+- KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框於啟動時由 `config.json` 帶入，高度對齊表格每列；「儲存」僅回寫 `hub_url`、`proxy_password` 與 `port` 三鍵（其餘鍵原樣保留）；連接埠改動於下次啟動生效（無效值狀態列紅字提示）；同步雲端與 OAuth 登入直接採用輸入框目前的連結與代理轉發金鑰，不必先按儲存。失敗禁用門檻由同步回應帶入，隨帳號於 `reset_from_sync` 同一把鎖原子落地（含啟動時的自動同步，不需重啓），不存於 `config.json`；回應缺欄直接視為同步失敗，不回退預設。
 
 ### 6.4 嚴格禁止事項（Do NOT）
 

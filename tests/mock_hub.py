@@ -1,4 +1,4 @@
-"""本機 mock key-dove：實作 /api/codex/* 五個端點的測試替身（僅測試用）。"""
+"""本機 mock KEY DOVE：實作 /api/codex/* 五個端點的測試替身（僅測試用）。"""
 
 import json
 import threading
@@ -9,8 +9,8 @@ REFRESH_MARGIN_MS = 5 * 60 * 1000
 
 
 class MockHub:
-    def __init__(self, password="test-pass"):
-        self.password = password
+    def __init__(self, proxy_password="test-pass"):
+        self.proxy_password = proxy_password
         self.accounts: dict[str, dict] = {}
         self.status_updates: list[dict] = []
         self.logs: list[dict] = []
@@ -18,6 +18,7 @@ class MockHub:
         self.refresh_overrides: dict[str, dict] = {}  # id → {"status", "body"}
         self.refresh_counts: dict[str, int] = {}
         self.test_model = "gpt-6-luna"
+        self.fail_threshold = 3  # 對應面板「失敗禁用門檻」（proxy_fail_threshold）
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), self._make_handler())
         self._thread = threading.Thread(
             target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
@@ -56,7 +57,7 @@ class MockHub:
                 pass
 
             def _authed(self) -> bool:
-                return self.headers.get("Authorization") == f"Bearer {hub.password}"
+                return self.headers.get("Authorization") == f"Bearer {hub.proxy_password}"
 
             def _body(self):
                 length = int(self.headers.get("Content-Length") or 0)
@@ -91,7 +92,8 @@ class MockHub:
                         out["enabled"] = bool(out["enabled"])
                         rows.append(out)
                     self._send(200, {"ok": True, "accounts": rows,
-                                     "test_model": hub.test_model})
+                                     "test_model": hub.test_model,
+                                     "fail_threshold": hub.fail_threshold})
                     return
                 self._send(404, {"error": "Not Found"})
 

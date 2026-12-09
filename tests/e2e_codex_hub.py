@@ -1,4 +1,4 @@
-"""端對端驗證用：起一個含 2 個假帳號的 mock key-dove，把 URL 寫進 codex-proxy/e2e-ports.json 後常駐。
+"""端對端驗證用：起一個含 2 個假帳號的 mock KEY DOVE，把 URL 寫進 codex-proxy/e2e-ports.json 後常駐。
 
 僅供人工驗證 codex-proxy.exe 用（於 api-test 根目錄執行 `python tests/e2e_codex_hub.py`），
 結束時直接砍掉行程。
@@ -31,7 +31,7 @@ def usage(primary, secondary):
 
 
 def main():
-    hub = MockHub(password="e2e-pass")
+    hub = MockHub(proxy_password="e2e-pass")
     hub.add_account("acc-a", "a@example.com", "accid-a", "tok-a",
                     expires_at=FUTURE_MS, usage=usage(12, 35))
     hub.add_account("acc-b", "b@example.com", "accid-b", "tok-b",

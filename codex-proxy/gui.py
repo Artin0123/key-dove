@@ -1,6 +1,6 @@
-"""Tkinter 深色平面視窗（660x420 起跳，依 DPI 縮放）：帳號表格 + 底部按鈕列（右下角顯示監聽位址）。
+"""Tkinter 深色平面視窗（660x420 起跳，依 DPI 縮放）：帳號表格＋連結／代理轉發金鑰／連接埠輸入框＋按鈕列（右下角顯示監聽位址）＋底部狀態列。
 
-嚴格禁止加戲（規劃書第 6.3 節）：沒有 Log 檢視區、設定彈窗、系統托盤、暗亮切換或額外分頁。
+嚴格禁止加戲（規劃書第 6.3 節）：沒有 Log 檢視區、系統托盤、暗亮切換或額外分頁；所有提示與錯誤一律顯示於狀態列，不使用任何彈窗。
 跨執行緒一律透過 queue + root.after() 更新 UI。
 """
 
@@ -11,7 +11,7 @@ import os
 import queue
 import threading
 import tkinter as tk
-from tkinter import font as tkfont, messagebox, ttk
+from tkinter import font as tkfont, ttk
 import webbrowser
 
 import config
@@ -26,8 +26,13 @@ FG = "#e2e8f0"
 MUTED = "#94a3b8"
 ACCENT = "#38bdf8"
 SELECTED = "#334155"
+OK = "#4ade80"
+ERROR = "#f87171"
 FONT_FAMILY = "Microsoft YaHei"
 FONT_SIZE = 11
+PAD_X = 14       # 區塊左右留白（px，依 DPI 縮放）
+BLOCK_GAP = 14    # 統一垂直間距：區塊之間、視窗上下緣、輸入框列之間（px，依 DPI 縮放）
+GAP_H = 8        # 橫向間距：按鈕之間、標籤→輸入框、按鈕→監聽位址（px，依 DPI 縮放）
 
 COLUMNS = ("email", "plan", "primary", "secondary", "status")
 HEADINGS = ("Email", "等級", "主要", "次要", "狀態")
@@ -38,6 +43,8 @@ BASE_COL_WIDTHS = {
     "secondary": 75,
     "status": 95,
 }
+
+MESSAGE_COLORS = {"info": FG, "ok": OK, "error": ERROR}
 
 
 def apply_windows_dpi() -> None:
@@ -135,7 +142,8 @@ class App:
         apply_dark_titlebar(root)
         scale = _scale_tk(root)
         self._scale = scale
-        pad_x = round(14 * scale)
+        pad_x = round(PAD_X * scale)
+        gap = round(BLOCK_GAP * scale)
 
         # ── 第 1 塊：帳號表格 ───────────────────────────────────────────
         style = ttk.Style()
@@ -188,7 +196,7 @@ class App:
             fill="both",
             expand=True,
             padx=pad_x,
-            pady=(round(12 * scale), round(6 * scale)),
+            pady=(gap, gap),
         )
         mid.grid_rowconfigure(0, weight=1)
         mid.grid_columnconfigure(0, weight=1)
@@ -216,14 +224,64 @@ class App:
             )
         self.tree.grid(row=0, column=0, sticky="nsew")
 
-        # ── 第 2 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
+        # ── 第 2 塊：連結／密碼／連接埠輸入框（高度與表格每列一致）────
+        cfg = config.load()
+        self.url_var = tk.StringVar(value=cfg["hub_url"])
+        self.pw_var = tk.StringVar(value=cfg["proxy_password"])
+        self.port_var = tk.StringVar(value=str(cfg["port"]))
+        form = tk.Frame(root, bg=BG)
+        form.pack(fill="x", padx=pad_x, pady=(0, gap))
+        form.grid_columnconfigure(1, weight=1)
+        entry_opts = dict(
+            bg=CARD,
+            fg=FG,
+            insertbackground=FG,
+            selectbackground=SELECTED,
+            selectforeground=FG,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=BORDER,
+            highlightcolor=ACCENT,
+            font=(FONT_FAMILY, FONT_SIZE),
+        )
+        row_px = round(30 * scale)  # 與 Treeview 每列同高
+        # 列間距只存在於列與列之間（首列不補上、末列不補下），
+        # 區塊邊界才不會多出半個 row_pad 變成 gap + row_pad
+        row_pad = round(BLOCK_GAP * scale / 2)
+        fields = (
+            ("KEY DOVE 連結", self.url_var),
+            ("代理轉發金鑰", self.pw_var),
+            ("本地連接埠", self.port_var),
+        )
+        self.entries = []
+        for row, (label, var) in enumerate(fields):
+            pady = (0 if row == 0 else row_pad, 0 if row == len(fields) - 1 else row_pad)
+            tk.Label(
+                form, text=label, bg=BG, fg=MUTED, font=(FONT_FAMILY, FONT_SIZE)
+            ).grid(row=row, column=0, sticky="w", pady=pady)
+            entry = tk.Entry(form, textvariable=var, **entry_opts)
+            # ipady 補足到列高：需求高 + 2×ipady ≈ 表格列高（誤差 ≤ 1px）；
+            # pady 也在輸入框身上，列高由輸入框撐住，間隙不被垂直置中吃掉
+            entry.grid(
+                row=row,
+                column=1,
+                sticky="ew",
+                padx=(round(GAP_H * scale), 0),
+                pady=pady,
+                ipady=max(0, (row_px - entry.winfo_reqheight()) // 2),
+            )
+            self.entries.append(entry)
+
+        # ── 第 3 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
         self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}")
         btns = tk.Frame(root, bg=BG)
-        btns.pack(fill="x", padx=pad_x, pady=(round(4 * scale), round(12 * scale)))
+        btns.pack(fill="x", padx=pad_x, pady=(0, gap))
+        self.btn_save = self._button(btns, "儲存", self.on_save)
         self.btn_sync = self._button(btns, "同步雲端", self.on_sync)
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
-        self.btn_open = self._button(btns, "開啟 key-dove", self.on_open_hub)
+        self.btn_open = self._button(btns, "開啟 KEY DOVE", self.on_open_hub)
         tk.Label(
             btns,
             textvariable=self.status_var,
@@ -231,7 +289,19 @@ class App:
             fg=MUTED,
             font=(FONT_FAMILY, FONT_SIZE),
             anchor="e",
-        ).pack(side="right", padx=(round(8 * scale), 0))
+        ).pack(side="right", padx=(round(GAP_H * scale), 0))
+
+        # ── 第 4 塊：狀態列（所有提示與錯誤都在這裡，不用彈窗）─────────
+        self.msg_var = tk.StringVar(value="")
+        self.msg_label = tk.Label(
+            root,
+            textvariable=self.msg_var,
+            bg=BG,
+            fg=FG,
+            font=(FONT_FAMILY, FONT_SIZE),
+            anchor="w",
+        )
+        self.msg_label.pack(fill="x", padx=pad_x, pady=(0, gap))
 
         root.update_idletasks()
         win_w = max(round(660 * scale), root.winfo_reqwidth())
@@ -262,7 +332,7 @@ class App:
             cursor="hand2",
             font=(FONT_FAMILY, FONT_SIZE),
         )
-        btn.pack(side="left", padx=(0, round(8 * s)))
+        btn.pack(side="left", padx=(0, round(GAP_H * s)))
         return btn
 
     # ── 跨執行緒 UI 更新 ─────────────────────────────────────────────────
@@ -283,12 +353,10 @@ class App:
                     self.proxy_ctx.models = [payload]
                 elif kind == "error":
                     self._set_busy(False)
-                    messagebox.showerror("codex-proxy", payload)
+                    self._set_message(payload, "error")
                 elif kind == "info":
                     self._set_busy(False)
-                    messagebox.showinfo("codex-proxy", payload)
-                elif kind == "busy":
-                    self._set_busy(payload)
+                    self._set_message(payload)
         except queue.Empty:
             pass
         self.root.after(100, self._poll_queue)
@@ -296,8 +364,14 @@ class App:
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
         state = "disabled" if busy else "normal"
+        self.btn_save.configure(state=state)
         self.btn_sync.configure(state=state)
         self.btn_oauth.configure(state=state)
+
+    def _set_message(self, text: str, kind: str = "info") -> None:
+        """狀態列訊息：info 淺色／ok 綠色／error 紅色。"""
+        self.msg_label.configure(fg=MESSAGE_COLORS.get(kind, FG))
+        self.msg_var.set(text)
 
     # ── 畫面更新 ────────────────────────────────────────────────────────
 
@@ -363,44 +437,65 @@ class App:
 
     # ── 按鈕行為（背景執行緒做網路，UI 只收結果）────────────────────────
 
-    def _reload_hub_config(self) -> bool:
-        """從 config.json 重新載入 hub_url / password；未填寫時自動建檔並提示。"""
-        path = config.ensure_exists()
-        cfg = config.load()
-        self.hub.base = cfg["hub_url"]
-        self.hub.password = cfg["password"]
+    def _entry_values(self) -> tuple[str, str, int]:
+        """輸入框現值：連結去空白與尾斜線、連接埠轉整數（無效回傳 0）。"""
+        try:
+            port = int(self.port_var.get().strip())
+        except ValueError:
+            port = 0
+        url = self.url_var.get().strip().rstrip("/")
+        return url, self.pw_var.get(), port
+
+    def _apply_entries(self) -> bool:
+        """以輸入框目前內容套用 hub client；未填齊時在狀態列提示。"""
+        url, proxy_password, _ = self._entry_values()
+        self.hub.base = url
+        self.hub.proxy_password = proxy_password
         if not self.hub.ready:
-            messagebox.showinfo(
-                "codex-proxy",
-                "請先用記事本開啟以下設定檔：\n"
-                f"{path}\n\n"
-                "填入這兩項後存檔：\n"
-                '• "hub_url"：你的 key-dove 網址（例如 "https://your-key-dove.pages.dev"）\n'
-                '• "password"：key-dove 的 ADMIN_PASSWORD\n\n'
-                "存檔後直接點選「同步雲端」即可。",
-            )
+            self._set_message("請先填入連結與代理轉發金鑰")
             return False
         return True
 
-    def on_sync(self) -> None:
+    def _start_worker(self, message: str, worker) -> None:
+        """同步／OAuth 共用啟動流程：鎖按鈕 → 狀態列提示 → 背景執行緒做網路。"""
+        self._set_busy(True)
+        self._set_message(message)
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_save(self) -> None:
+        """把輸入框內容寫入 config.json（僅覆寫 hub_url／proxy_password／port 三鍵）。"""
         if self.busy:
             return
-        if not self._reload_hub_config():
-            self._refresh_status()
+        url, proxy_password, port = self._entry_values()
+        if not 1 <= port <= 65535:
+            self._set_message("連接埠需為 1–65535 的數字", "error")
             return
-        self._set_busy(True)
-        threading.Thread(target=self._sync_worker, daemon=True).start()
+        cfg = config.load()
+        cfg.update({"hub_url": url, "proxy_password": proxy_password, "port": port})
+        config.save(cfg)
+        self.hub.base, self.hub.proxy_password = url, proxy_password
+        self._set_message(
+            "已儲存設定，連接埠於下次啟動生效" if port != self.port else "已儲存設定",
+            "ok",
+        )
+
+    def on_sync(self) -> None:
+        if self.busy or not self._apply_entries():
+            return
+        self._start_worker("同步中…", self._sync_worker)
 
     def _sync_worker(self) -> None:
         try:
-            accounts, model = self.hub.sync()
+            accounts, model, threshold = self.hub.sync()
         except Exception as err:
             self.put("error", f"同步雲端失敗：{err}")
             return
         with self.manager.lock:
             previous = self.manager.active_id
         self.manager.reset_from_sync(
-            accounts, active_hint=previous or config.load()["active_account_id"]
+            accounts,
+            active_hint=previous or config.load()["active_account_id"],
+            fail_threshold=threshold,  # 面板「失敗禁用門檻」隨帳號一併落地（含啟動時自動同步）
         )
         with self.manager.lock:
             if self.manager.active_id and self.manager.active_id != previous:
@@ -408,7 +503,7 @@ class App:
         if model:
             self.put("models", model)
         self.put("refresh")
-        self.put("busy", False)
+        self.put("info", "同步完成")
         self._usage_gen += 1
         gen = self._usage_gen
         threading.Thread(target=self._usage_worker, args=(gen,), daemon=True).start()
@@ -436,49 +531,34 @@ class App:
 
     def _usage_worker(self, gen: int = 0) -> None:
         """小併發直連 wham/usage 更新本機即時額度（401 先經雲端強制更新重試一次）。"""
-        try:
-            targets = self.manager.usage_targets()
-        except Exception:
-            targets = []
+        targets = self.manager.usage_targets()
         if not targets:
             return
         with ThreadPoolExecutor(max_workers=min(2, len(targets))) as pool:
-            futures = [
-                pool.submit(self._fetch_one_usage, acct, gen) for acct in targets
-            ]
-            for fut in futures:
-                try:
-                    fut.result()
-                except Exception:
-                    pass
+            for acct in targets:
+                pool.submit(self._fetch_one_usage, acct, gen)
 
     def on_oauth(self) -> None:
-        if self.busy:
+        if self.busy or not self._apply_entries():
             return
-        if not self._reload_hub_config():
-            return
-        self._set_busy(True)
-        threading.Thread(target=self._oauth_worker, daemon=True).start()
+        self._start_worker("OAuth 登入中…", self._oauth_worker)
 
     def _oauth_worker(self) -> None:
         try:
             fields = oauth.run_flow(self.hub)
-        except oauth.OAuthError as err:
-            self.put("error", f"OAuth 登入失敗：{err}")
-            return
         except Exception as err:
             self.put("error", f"OAuth 登入失敗：{err}")
             return
         self.put(
             "info",
-            f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端。",
+            f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端",
         )
         self._sync_worker()
 
     def on_set_active(self) -> None:
         selected = self.tree.focus()
         if not selected:
-            messagebox.showinfo("codex-proxy", "請先在清單中點選一個帳號。")
+            self._set_message("請先在清單中點選一個帳號")
             return
         with self.manager.lock:
             acct = self.manager.accounts.get(selected)
@@ -486,24 +566,19 @@ class App:
                 return
             disabled = bool(acct.proxy_disabled)
         if disabled:
-            messagebox.showinfo(
-                "codex-proxy",
-                "該帳號已被停用，請等待每日巡檢自動恢復，或到 key-dove「代理轉發」手動恢復。",
+            self._set_message(
+                "該帳號已停用，請等待每日巡檢自動恢復，或到 KEY DOVE 手動恢復",
+                "error",
             )
             return
         if self.manager.set_active_manual(selected):
             config.set_active_account(selected)
             self._refresh_table()
+            self._set_message("已設為目前帳號", "ok")
 
     def on_open_hub(self) -> None:
-        path = config.ensure_exists()
-        cfg = config.load()
-        if not cfg["hub_url"]:
-            messagebox.showinfo(
-                "codex-proxy",
-                '請先用記事本開啟以下設定檔並填入 "hub_url"：\n'
-                f"{path}\n\n"
-                '例如："hub_url": "https://your-key-dove.pages.dev"',
-            )
+        url, _, _ = self._entry_values()
+        if not url:
+            self._set_message("請先填入 KEY DOVE 連結")
             return
-        webbrowser.open(cfg["hub_url"])
+        webbrowser.open(url)

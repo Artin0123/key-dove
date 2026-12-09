@@ -12,7 +12,7 @@ Sticky 帳號語意（與 API Key 輪詢不同）：
     當次請求對新帳號重試（每支帳號單次請求最多嘗試一次）；
   - 其他非 429 錯誤不換號重試，僅累計連續失敗達 fail_threshold 才禁用；
   - 401 先經雲端強制更新後對「同一帳號」重試一次（更新失效則視為憑證失效換號）；
-  - key-dove 連不上屬基礎設施問題：回 502 給客戶端，不計帳號失敗次數。
+  - KEY DOVE 連不上屬基礎設施問題：回 502 給客戶端，不計帳號失敗次數。
 """
 
 import json
@@ -212,7 +212,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                 if last_switch and last_switch[1] == "429":
                     status, message = 429, "所有 Codex 帳號額度已用盡"
                 else:
-                    status, message = 503, "沒有可用的 Codex 帳號（請於 key-dove 來源管理啟用，或等待巡檢恢復）"
+                    status, message = 503, "沒有可用的 Codex 帳號（請於 KEY DOVE 來源管理啟用，或等待巡檢恢復）"
                 self._send_json(status, {"error": {"message": message, "type": "proxy_error"}})
                 self.ctx.reporter.submit_log({
                     "ts": now_ms(), "method": "POST", "path": "/v1/responses",
@@ -236,7 +236,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     last_switch = (acct.id, "refresh_invalid")
                     continue
                 self._send_json(502, {"error": {
-                    "message": f"key-dove 無法更新 token：{err}", "type": "proxy_error"}})
+                    "message": f"KEY DOVE 無法更新 token：{err}", "type": "proxy_error"}})
                 return
 
             out = self._attempt_once(acct, body_bytes, want_stream, session_id=str(uuid.uuid4()))
@@ -314,7 +314,7 @@ class ProxyHandler(BaseHTTPRequestHandler):
                     if err.kind == "refresh_invalid":
                         return {"action": "switch", "code": "refresh_invalid",
                                 "reason": f"refresh_invalid: {err}"}
-                    return self._responded(502, error=f"key-dove 無法更新 token：{err}")
+                    return self._responded(502, error=f"KEY DOVE 無法更新 token：{err}")
                 continue
             break
 

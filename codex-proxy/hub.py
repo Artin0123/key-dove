@@ -1,4 +1,4 @@
-"""key-dove 面板 API 客戶端與背景上報器。
+"""KEY DOVE 面板 API 客戶端與背景上報器。
 
 端點契約對齊 src/codex-handlers.ts 實作（docs/codex-integration-plan.md 第 3.3 / 6.2 節）：
   GET  /api/codex/sync                      → 啟用帳號 + test_model
@@ -7,7 +7,7 @@
   POST /api/codex/logs                      → 每次轉發後的原始 payload 上報
   POST /api/codex/accounts/oauth            → OAuth 登入後上傳憑證
 
-驗證一律使用 Authorization: Bearer <ADMIN_PASSWORD>（requireAuth 已支援）。
+驗證一律使用 Authorization: Bearer <代理轉發金鑰>（requireCodexD1 已支援，與 /proxy/* 同一把）。
 """
 
 import json
@@ -29,25 +29,25 @@ class HubError(Exception):
 
 
 class HubClient:
-    def __init__(self, base_url: str, password: str):
+    def __init__(self, base_url: str, proxy_password: str):
         self.base = (base_url or "").rstrip("/")
-        self.password = password or ""
+        self.proxy_password = proxy_password or ""
 
     @property
     def ready(self) -> bool:
-        return bool(self.base and self.password)
+        return bool(self.base and self.proxy_password)
 
     def call(self, method: str, path: str, body=None) -> dict:
         """成功回傳解析後的 JSON；失敗拋 HubError（面板錯誤內文會帶 error/code）。"""
         if not self.ready:
-            raise HubError("network", "請先在 config.json 填入 hub_url 與 password")
+            raise HubError("network", "請先在 config.json 填入 hub_url 與 proxy_password")
         data = json.dumps(body).encode() if body is not None else None
         req = Request(
             self.base + path,
             data=data,
             method=method,
             headers={
-                "Authorization": f"Bearer {self.password}",
+                "Authorization": f"Bearer {self.proxy_password}",
                 "Content-Type": "application/json",
                 "Accept": "application/json",
                 "User-Agent": CODEX_USER_AGENT,
@@ -73,26 +73,28 @@ class HubClient:
                 raise HubError("refresh_invalid", message, err.code) from err
             raise HubError("network", f"HTTP {err.code} {message[:300]}", err.code) from err
         except (URLError, OSError) as err:
-            raise HubError("network", f"連線 key-dove 失敗：{err}") from err
+            raise HubError("network", f"連線 KEY DOVE 失敗：{err}") from err
         if not text:
             return {}
         try:
             parsed = json.loads(text)
         except ValueError as err:
-            raise HubError("network", "key-dove 回應不是 JSON") from err
+            raise HubError("network", "KEY DOVE 回應不是 JSON") from err
         return parsed if isinstance(parsed, dict) else {}
 
     # ── 各端點語意化封裝 ────────────────────────────────────────────────────
 
     def sync(self):
-        """回傳 (accounts: list[dict], test_model: str)；帳號含明文 token，僅留本機記憶體。"""
+        """回傳 (accounts, test_model, fail_threshold)；帳號含明文 token，僅留本機記憶體。
+        fail_threshold 來自面板「失敗禁用門檻」設定（與 API Key 代理共用）；
+        面板與本機代理同倉同版，缺欄直接讓同步失敗，不做回退。"""
         res = self.call("GET", "/api/codex/sync")
         if not res.get("ok"):
             raise HubError("network", str(res.get("error") or "sync failed"))
         accounts = res.get("accounts") or []
         model = res.get("test_model")
         model = model.strip() if isinstance(model, str) and model.strip() else ""
-        return accounts, model
+        return accounts, model, int(res["fail_threshold"])
 
     def refresh(self, account_id: str, force: bool = False) -> dict:
         """雲端集中更新；refresh 失效會拋 HubError(kind="refresh_invalid")。"""
@@ -156,7 +158,7 @@ class Reporter:
             except HubError as err:
                 if self.on_error:
                     try:
-                        self.on_error(f"寫回 key-dove 失敗：{err}")
+                        self.on_error(f"寫回 KEY DOVE 失敗：{err}")
                     except Exception:
                         pass
             except Exception:

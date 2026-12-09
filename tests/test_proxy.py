@@ -1,4 +1,4 @@
-"""整合測試：mock key-dove + mock 上游，端對端驗證代理轉發、Sticky 故障轉移、
+"""整合測試：mock KEY DOVE + mock 上游，端對端驗證代理轉發、Sticky 故障轉移、
 狀態回寫與日誌上報（永不使用真實帳號或金鑰）。"""
 
 import json
@@ -83,8 +83,8 @@ class ProxyTestBase(unittest.TestCase):
         self.up.allow(token, email=email, account_id=f"accid-{id}")
 
     def sync(self):
-        rows, model = self.client.sync()
-        self.manager.reset_from_sync(rows)
+        rows, model, threshold = self.client.sync()
+        self.manager.reset_from_sync(rows, fail_threshold=threshold)
 
     def post(self, payload, host=None, path="/v1/responses", method="POST", extra_headers=None):
         conn = HTTPConnection("127.0.0.1", self.port, timeout=15)
@@ -347,6 +347,21 @@ class TestForwarding(ProxyTestBase):
         with self.manager.lock:
             self.assertEqual(self.manager.active_id, "acc-b")
 
+    def test_sync_applies_panel_fail_threshold(self):
+        """同步雲端時，面板「失敗禁用門檻」即時覆寫本機門檻（不需重啓）。"""
+        self.add_account("acc-a", "a@example.com", "tok-a")
+        self.hub.fail_threshold = 2
+        self.sync()
+        self.assertEqual(self.manager.fail_threshold, 2)
+        # 門檻 2 生效：第 2 次失敗即禁用
+        self.up.flags["tok-a"] = {"status": 500}
+        self.post(self.request_body())
+        self.assertTrue(self.wait_until(lambda: self.fail_count("acc-a") == 1))
+        self.post(self.request_body())
+        self.assertTrue(self.wait_until(lambda: any(
+            u.get("id") == "acc-a" and u.get("proxy_disabled") is True
+            for u in self.hub.status_updates)))
+
     def test_success_resets_fail_count(self):
         self.manager.fail_threshold = 3
         self.add_account("acc-a", "a@example.com", "tok-a")
@@ -378,6 +393,14 @@ class TestAccountManager(unittest.TestCase):
         m = AccountManager(3)
         m.reset_from_sync(self.make_rows(), active_hint="acc-a")
         self.assertEqual(m.active_id, "acc-a")
+
+    def test_reset_from_sync_applies_fail_threshold(self):
+        """面板「失敗禁用門檻」隨帳號同一把鎖落地；不傳則維持原值（啟動到首次同步前用預設 3）。"""
+        m = AccountManager(3)
+        m.reset_from_sync(self.make_rows(), fail_threshold=2)
+        self.assertEqual(m.fail_threshold, 2)
+        m.reset_from_sync(self.make_rows())  # 未帶門檻 → 不覆寫
+        self.assertEqual(m.fail_threshold, 2)
 
     def test_fallback_picks_highest_remaining(self):
         m = AccountManager(3)
@@ -438,8 +461,22 @@ class TestHubClient(unittest.TestCase):
             client.sync()
         self.assertEqual(ctx.exception.kind, "network")
 
+    def test_sync_returns_fail_threshold(self):
+        """同步回應帶出面板「失敗禁用門檻」，原值透傳（不回退、不粉飾）。"""
+        hub = MockHub()
+        try:
+            client = hub_mod.HubClient(hub.url, "test-pass")
+            hub.fail_threshold = 5
+            _, _, threshold = client.sync()
+            self.assertEqual(threshold, 5)
+            hub.fail_threshold = 1
+            _, _, threshold = client.sync()
+            self.assertEqual(threshold, 1)
+        finally:
+            hub.stop()
+
     def test_unauthorized_maps_to_network_error(self):
-        hub = MockHub(password="right-pass")
+        hub = MockHub(proxy_password="right-pass")
         try:
             client = hub_mod.HubClient(hub.url, "wrong-pass")
             with self.assertRaises(hub_mod.HubError) as ctx:
@@ -457,15 +494,13 @@ class TestConfig(unittest.TestCase):
             try:
                 cfg = config.load()
                 self.assertEqual(cfg["port"], 8787)
-                self.assertEqual(cfg["fail_threshold"], 3)
                 cfg.update({"hub_url": "https://hub.example.com/",
-                            "password": "pw", "port": 9000,
-                            "fail_threshold": 5, "active_account_id": "acc-a"})
+                            "proxy_password": "pw", "port": 9000,
+                            "active_account_id": "acc-a"})
                 config.save(cfg)
                 loaded = config.load()
                 self.assertEqual(loaded["hub_url"], "https://hub.example.com")  # 去尾斜線
                 self.assertEqual(loaded["port"], 9000)
-                self.assertEqual(loaded["fail_threshold"], 5)
                 self.assertEqual(loaded["active_account_id"], "acc-a")
                 config.set_active_account("acc-b")
                 self.assertEqual(config.load()["active_account_id"], "acc-b")

@@ -3603,6 +3603,8 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   assert.equal(sync.accounts[0].fail_count, 1);
   assert.equal(sync.accounts[0].last_used_at, 1765000123000);
   assert.deepEqual(sync.accounts[0].usage.windows[0].name, "primary");
+  // 「失敗禁用門檻」預設 3，隨同步回應帶給本機代理
+  assert.equal(sync.fail_threshold, 3);
 
   // GHA 巡檢成功（recover_if_ok: true）→ 自動恢復 proxy_disabled=false, fail_count=0
   await request(env, "/api/codex/status", {
@@ -3681,6 +3683,7 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
   const okPort = await postSettings(env, [], {
     codex_local_port: 9876,
     codex_test_model: "gpt-5.4-mini",
+    proxy_fail_threshold: 7,
   });
   assert.equal(okPort.status, 200);
   const gotSettings = (await asJson(
@@ -3692,6 +3695,25 @@ test("codex enabled/delete batch ops, two-layer proxy state, GHA auto-recover, a
     await request(env, "/api/codex/sync", { headers: adminHeaders() }),
   )).data;
   assert.equal(syncModel.test_model, "gpt-5.4-mini");
+  // 「失敗禁用門檻」與 API Key 代理共用，同步回應即時帶出最新值
+  assert.equal(syncModel.fail_threshold, 7);
+
+  // codex 機器端點另接受「代理轉發金鑰」（codex-proxy 用，與 /proxy/* 同一把）；admin Bearer 亦通（GHA 巡檢）
+  const keySet = await postSettings(env, [], { proxy_password: "codex-machine-key" });
+  assert.equal(keySet.status, 200);
+  const keyed = await request(env, "/api/codex/sync", {
+    headers: { Authorization: "Bearer codex-machine-key" },
+  });
+  assert.equal(keyed.status, 200);
+  const wrongKey = await request(env, "/api/codex/sync", {
+    headers: { Authorization: "Bearer not-the-key" },
+  });
+  assert.equal(wrongKey.status, 401);
+  // admin Bearer 必須保持可用：GHA 巡檢靠它通認證，KV 模式才能收 503 CODEX_DISABLED 優雅跳過
+  const adminBearer = await request(env, "/api/codex/sync", {
+    headers: adminHeaders(),
+  });
+  assert.equal(adminBearer.status, 200);
 
   // 批次刪除
   const del = await asJson(

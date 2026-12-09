@@ -56,8 +56,8 @@
 
 | 網頁「設定」欄位       | 用途                                                                  |
 | ---------------------- | --------------------------------------------------------------------- |
-| `代理轉發金鑰`         | 外部客戶端呼叫 `/proxy/{別名}` 的認證金鑰；須與 `ADMIN_PASSWORD` 不同 |
-| `失敗禁用門檻`         | 連續失敗幾次後禁用金鑰，預設為 3                                      |
+| `代理轉發金鑰`         | 轉發機器客戶端的憑證：外部軟體呼叫 `/proxy/{別名}`、codex-proxy 同步（`/api/codex/*` 機器端點）；須與 `ADMIN_PASSWORD` 不同 |
+| `失敗禁用門檻`         | 連續失敗幾次後停用資源，預設為 3；同時規範 API Key 金鑰與 Codex 帳號（後者經 `GET /api/codex/sync` 帶給本機代理即時套用） |
 | `API Key 最多重試次數` | API Key 失敗後最多換幾把金鑰重試（上限 3），預設為 3                  |
 
 **使用步驟**：
@@ -113,7 +113,7 @@
 
 ## 認證與環境變數一覽
 
-所有 `/api/*` 端點均須認證，支援 `Authorization: Bearer <ADMIN_PASSWORD>`（供指令碼與 GHA 使用）或登入後簽發的 30 天 HttpOnly `atk_session` cookie（`SameSite=Strict; Path=/api`）。更換 `ADMIN_PASSWORD` 或調升 `_worker.js` 中的 `SESSION_VERSION` 會使所有已簽發 cookie 失效。
+所有 `/api/*` 端點均須認證，支援 `Authorization: Bearer <ADMIN_PASSWORD>`（供指令碼與 GHA 使用）或登入後簽發的 30 天 HttpOnly `atk_session` cookie（`SameSite=Strict; Path=/api`）；`/api/codex/*` 另接受 `Bearer <代理轉發金鑰>`（codex-proxy 本機代理用，與 `/proxy/*` 同一把）。更換 `ADMIN_PASSWORD` 或調升 `_worker.js` 中的 `SESSION_VERSION` 會使所有已簽發 cookie 失效。
 
 > 登入後直接在網址列存取 `https://<站台網域>/api/results?fp=...` 可檢視原始 JSON；若從外部頁面跳轉過來被攔截 401，重新整理頁面即可。
 

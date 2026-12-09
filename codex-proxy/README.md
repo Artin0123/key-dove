@@ -2,7 +2,7 @@
 
 位於 `api-test/codex-proxy/`（本儲存庫子資料夾；測試併入 `api-test/tests/`）。
 
-`key-dove`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本機代理，
+`KEY DOVE`（Cloudflare Pages + D1）為唯一帳號與 Token 帳本；本工具是零依賴的 Windows 本機代理，
 把多個 Codex 帳號合併成一支 **OpenAI Responses API** 供外部 AI 客戶端使用。完整設計見
 `api-test/docs/codex-integration-plan.md` 第 4 節。
 
@@ -12,52 +12,41 @@
 
 ## 首次設定
 
-用記事本開啟同資料夾的 `config.json`（首次執行會自動建立），填入前兩項：
+直接在視窗的「KEY DOVE 連結」「代理轉發金鑰」「本地連接埠」輸入框分別填入 KEY DOVE 網址、KEY DOVE「設定」裡的「代理轉發金鑰」（與 `/proxy/*` 同一把，不得與 `ADMIN_PASSWORD` 相同）與本機監聽連接埠：**同步雲端／OAuth 登入會直接採用輸入框目前的連結與代理轉發金鑰**，不必先按儲存；按「儲存」則寫入同資料夾的 `config.json`（首次執行自動建立），下次開啟視窗自動帶入（**連接埠於下次啟動才生效**，本機伺服器啟動時就綁定舊值）。`config.json` 其餘鍵只能手改：
 
-```json
-{
-  "hub_url": "https://your-key-dove.pages.dev",
-  "password": "你的 ADMIN_PASSWORD",
-  "port": 8787,
-  "fail_threshold": 3,
-  "active_account_id": ""
-}
-```
+| 鍵                  | 說明                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `active_account_id` | 上次使用的帳號（由程式自動維護，無須手改）                                                                |
 
-| 鍵                  | 說明                                                       |
-| ------------------- | ---------------------------------------------------------- |
-| `hub_url`           | key-dove 網址（`https://` 開頭）                           |
-| `password`          | key-dove 的 `ADMIN_PASSWORD`                               |
-| `port`              | 本機監聽連接埠（預設 `8787`，須與面板「代理轉發 → codex」顯示的本機連接埠一致） |
-| `fail_threshold`    | 非 429 錯誤連續失敗幾次後停用該帳號（429 一律單次即停用） |
-| `active_account_id` | 上次使用的帳號（由程式自動維護，無須手改）               |
+失敗禁用門檻**不存於本檔**：由 KEY DOVE「設定」的「失敗禁用門檻」統一管理（與 API Key 代理共用同一設定），每次同步雲端（含啟動時的自動同步）隨帳號一併帶入即時套用，不需重啓；面板與本機代理同倉同版，回應缺欄直接視為同步失敗，不回退預設。
 
 ## 日常使用
 
 1. 首次使用先在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
-3. 視窗包含帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）與底部按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）：
+3. 視窗由上而下為：帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）→ KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框 → 按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）→ 狀態列。**所有提示與錯誤訊息都顯示在狀態列（錯誤紅字、成功綠字），不使用任何彈窗**：
+   - **儲存**：把連結、代理轉發金鑰與連接埠寫入 `config.json`（其餘鍵原樣保留）；連接埠改動於下次啟動生效，無效值會在狀態列提示
    - **同步雲端**：重新拉取帳號清單後立即解鎖介面，並在背景以 2 併發直連查詢最新即時額度
-   - **OAuth 登入**：先繫結 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 key-dove 並同步清單與額度，全程免複製貼上）
+   - **OAuth 登入**：先繫結 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 KEY DOVE 並同步清單與額度，全程免複製貼上）
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
-   - **開啟 key-dove**：開啟面板網頁
+   - **開啟 KEY DOVE**：開啟輸入框所填的面板網頁
 4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
-   `stream: true` 逐塊透通 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 key-dove（寫入「請求紀錄」，並以 60 秒節流更新「代理轉發」的「最近使用」）。
+   `stream: true` 逐塊透通 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 KEY DOVE（寫入「請求紀錄」，並以 60 秒節流更新「代理轉發」的「最近使用」）。
 
 帳號固定用同一支（Sticky）：`429` 額度用盡或憑證失效時自動停用並切換到剩餘額度最高的下一支；
-其他錯誤連續達 `fail_threshold` 才停用。停用狀態由每日 GHA 巡檢成功後自動恢復，
-或到 key-dove「代理轉發 → codex」手動恢復。刪除／啟停／匯入匯出帳號一律在 key-dove 網頁操作。
+其他錯誤連續達面板「失敗禁用門檻」（與 API Key 代理共用，同步雲端時自動帶入即時生效）才停用。停用狀態由每日 GHA 巡檢成功後自動恢復，
+或到 KEY DOVE「代理轉發 → codex」手動恢復。刪除／啟停／匯入匯出帳號一律在 KEY DOVE 網頁操作。
 
 ## 維護
 
 ```bat
-:: 跑測試（於 api-test 根目錄；本機 mock key-dove 與 mock 上游，永不碰真實帳號）
+:: 跑測試（於 api-test 根目錄；本機 mock KEY DOVE 與 mock 上游，永不碰真實帳號）
 python -m unittest tests/test_proxy.py tests/test_gui.py
 
 :: 重新編譯 4.5 KB 啟動器（改了 launcher.cs 後，於本資料夾執行）
 build_launcher.cmd
 
-:: 人工端對端驗證 exe（於 api-test 根目錄；起 mock key-dove 並把 URL 寫進 codex-proxy/e2e-ports.json，Ctrl+C 結束）
+:: 人工端對端驗證 exe（於 api-test 根目錄；起 mock KEY DOVE 並把 URL 寫進 codex-proxy/e2e-ports.json，Ctrl+C 結束）
 python tests/e2e_codex_hub.py
 ```
 

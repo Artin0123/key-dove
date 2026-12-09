@@ -211,6 +211,7 @@ export async function apiRequest<T = any>(
                 refresh_token: "mock-refresh-token",
               })),
             test_model: mock.settings?.codex_test_model || "gpt-6-luna",
+            fail_threshold: Number(mock.settings?.proxy_fail_threshold) || 3,
           } as any;
         }
         if (path.startsWith("/api/codex/status")) {

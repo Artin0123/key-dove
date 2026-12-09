@@ -1,11 +1,13 @@
 // Codex 帳號管理 API（嚴格限定 STORAGE_BACKEND=d1）。
 // 端點契約見 docs/codex-integration-plan.md 第 3.3 / 6.2 節：
-// 驗證沿用 src/auth.ts 的 requireAuth()；驗證層不另建雙套邏輯。
+// 面板瀏覽器與 GHA 巡檢沿用 src/auth.ts 的 requireAuth()（Cookie／ADMIN_PASSWORD Bearer，
+// KV 模式據此收 503 CODEX_DISABLED 優雅跳過）；codex-proxy 本機代理以「代理轉發金鑰」認證（與 /proxy/* 同一把）。
 
 import { json, parseJsonObject, extractClientIp } from "./utils";
-import { requireAuth } from "./auth";
+import { requireAuth, timingSafeEqual } from "./auth";
 import { store, storageBackendName, ensureSchemaFor, hasD1 } from "./storage";
 import { D1_IN_CHUNK_SIZE, DEFAULT_CODEX_TEST_MODEL, SETTINGS_KEY } from "./settings";
+import { proxyCredential, proxyFailThreshold } from "./proxy";
 import {
   getDbState,
   bumpStateSeq,
@@ -85,7 +87,18 @@ async function requireCodexD1(
   env: any,
 ): Promise<Response | null> {
   if (!(await requireAuth(request, env))) {
-    return json({ error: "Unauthorized" }, 401);
+    // codex-proxy 本機代理以「代理轉發金鑰」認證（與 /proxy/* 同一把）；
+    // 面板瀏覽器與 GHA 巡檢走 requireAuth（KV 模式據此回 503 優雅跳過，不會被擋在認證）。
+    // 沒帶憑證的請求直接 401，不浪費一次設定讀取
+    const credential = proxyCredential(request);
+    if (!credential) {
+      return json({ error: "Unauthorized" }, 401);
+    }
+    const settings = parseJsonObject(await store(env).get(SETTINGS_KEY));
+    const proxyPassword = String(settings?.proxy_password || "").trim();
+    if (!proxyPassword || !timingSafeEqual(credential, proxyPassword)) {
+      return json({ error: "Unauthorized" }, 401);
+    }
   }
   const blocked = rejectIfCodexNotD1(env);
   if (blocked) return blocked;
@@ -464,10 +477,13 @@ export async function handleGetCodexSync(
     typeof main?.codex_test_model === "string" && main.codex_test_model.trim()
       ? main.codex_test_model.trim()
       : DEFAULT_CODEX_TEST_MODEL;
+  // 「失敗禁用門檻」與 API Key 代理共用同一設定，同步時一併帶給本機代理即時套用
+  const failThreshold = proxyFailThreshold(main);
   return json({
     ok: true,
     accounts: (res.results || []).map((r: any) => serializeAccountRow(r, true)),
     test_model: testModel,
+    fail_threshold: failThreshold,
   });
 }
 

@@ -1,24 +1,25 @@
-"""極簡設定：config.json 僅存規劃書第 6.2 節固定的 5 個鍵，不多不少。
+"""極簡設定：config.json 僅存規劃書第 6.2 節固定的 4 個鍵，不多不少。
 
 {
   "hub_url": "https://your-key-dove.pages.dev",
-  "password": "",
+  "proxy_password": "",
   "port": 8787,
-  "fail_threshold": 3,
   "active_account_id": ""
 }
+
+proxy_password 為 KEY DOVE「設定 → 代理轉發金鑰」（與 /proxy/* 同一把，不得與 ADMIN_PASSWORD 相同）；
+失敗禁用門檻由面板統一管理，經 GET /api/codex/sync 帶給本機即時套用，不存於本檔。
 """
 
 import json
 import os
 
-CONFIG_KEYS = ("hub_url", "password", "port", "fail_threshold", "active_account_id")
+CONFIG_KEYS = ("hub_url", "proxy_password", "port", "active_account_id")
 
 DEFAULTS = {
     "hub_url": "",
-    "password": "",
+    "proxy_password": "",
     "port": 8787,
-    "fail_threshold": 3,
     "active_account_id": "",
 }
 
@@ -49,17 +50,12 @@ def load() -> dict:
         except (OSError, ValueError):
             pass  # 損壞的設定檔以預設值重來，由呼叫端提示使用者
     cfg["hub_url"] = str(cfg["hub_url"] or "").strip().rstrip("/")
-    cfg["password"] = str(cfg["password"] or "")
+    cfg["proxy_password"] = str(cfg["proxy_password"] or "")
     try:
         port = int(cfg["port"])
     except (TypeError, ValueError):
         port = DEFAULTS["port"]
     cfg["port"] = port if 1 <= port <= 65535 else DEFAULTS["port"]
-    try:
-        threshold = int(cfg["fail_threshold"])
-    except (TypeError, ValueError):
-        threshold = DEFAULTS["fail_threshold"]
-    cfg["fail_threshold"] = threshold if threshold >= 1 else DEFAULTS["fail_threshold"]
     cfg["active_account_id"] = str(cfg["active_account_id"] or "")
     return cfg
 

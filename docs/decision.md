@@ -1,6 +1,6 @@
 # 決策說明
 
-> 最後更新：2026-12-07
+> 最後更新：2026-12-09
 > 維護狀態：持續維護
 
 **本檔案持續維護**，按主題紀錄各項設計的**取捨理由、實作陷阱與承受代價**（機制的完整運作方式見 [architecture.md](./architecture.md)）。修改錯誤分組、失效金鑰、單一 Key 重跑、樣本裁切或認證等行為時，請同步更新對應章節並更新檔頭日期。
@@ -175,10 +175,11 @@
 
 寫入端點 `request.json()` 不檢查 `Content-Type`（跨站 `<form enctype="text/plain">` 仍可送出 JSON 並帶上 cookie），系統完全依賴 `SameSite=Strict; Path=/api` 阻擋跨站請求攜帶 cookie。代價：從外部站台點連結跳轉 `/api/...` 會見 401，重新整理即可。
 
-### 8.4 獨立轉發密碼與設定集中管理
+### 8.4 獨立轉發金鑰與設定集中管理
 
-- 轉發端點須發給外部軟體，故 `proxy_password` 嚴格不可與 `ADMIN_PASSWORD` 相同（存入與執行期皆拒絕同值）。
-- `proxy_password`、`proxy_fail_threshold`、`proxy_max_retries` 統一於前端「設定」彈窗管理並存於 `app_settings`；上游逾時固定為系統常數 60 秒，**不使用任何 `PROXY_*` 或 `AI_GATEWAY_*` 環境變數**（舊版殘留欄位於 `GET` 剝除、下次存檔清除）。
+- 「代理轉發金鑰」（`proxy_password`）是**轉發機器客戶端的憑證**：`/proxy/*` 轉發端點，以及 codex-proxy 本機代理打 codex 機器端點（`GET /api/codex/sync` 含明文 token、`/api/codex/status`／`logs`／`refresh`／`oauth`）。外流等同上游金鑰與 Codex 帳號可被任意取用；止損為輪換金鑰（已外流的 Codex token 需另行 OAuth 撤銷）。codex-proxy 本機 `config.json` 對應鍵為 `proxy_password`。
+- `ADMIN_PASSWORD` 用於面板登入（Cookie 簽章）、其餘管理 API（`Bearer`，如 `/api/settings`、`/api/proxy/logs` 檢視）與 GHA 巡檢（`codex_check.py` 以 admin Bearer 打 `/api/codex/*`，是管理的復原通道，也讓 KV 模式先通認證、收 `503 CODEX_DISABLED` 優雅跳過——KV 部署沒有代理轉發金鑰，admin Bearer 是唯一零額外設定且橫跨兩種後端的機器憑證）。兩者嚴格不可同值（存入與執行期皆拒絕同值）：不讓散布面最大的憑證攜帶管理權，外流時保有止損能力。
+- `proxy_password`、`proxy_fail_threshold`、`proxy_max_retries` 統一於前端「設定」彈窗管理並存於 `app_settings`；「失敗禁用門檻」（`proxy_fail_threshold`）同時規範 API Key 與 Codex 帳號兩個資源池（兩者皆為連續失敗達門檻即停用、成功歸零、可恢復），由 `GET /api/codex/sync` 一併帶出、隨帳號同把鎖原子套用（含啟動時自動同步；面板與本機代理同倉同版，缺欄即同步失敗不回退），本機 `config.json` 不再存放門檻；上游逾時固定為系統常數 60 秒，**不使用任何 `PROXY_*` 或 `AI_GATEWAY_*` 環境變數**（舊版殘留欄位於 `GET` 剝除、下次存檔清除）。
 - 入站驗證支援的標頭與兩端出站認證的比對見 [architecture.md](./architecture.md) 7.2。
 
 ---

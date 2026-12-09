@@ -27,9 +27,9 @@ def main() -> None:
     config.ensure_exists()
     cfg = config.load()
 
-    hub_client = hub.HubClient(cfg["hub_url"], cfg["password"])
+    hub_client = hub.HubClient(cfg["hub_url"], cfg["proxy_password"])
     reporter = hub.Reporter(hub_client)
-    manager = AccountManager(cfg["fail_threshold"], hub_client=hub_client)
+    manager = AccountManager(hub_client=hub_client)  # 門檻預設 3，首次同步後由面板設定覆寫
     ctx = proxy.ProxyContext(manager, reporter, cfg["port"])
 
     root = tk.Tk()
