@@ -120,12 +120,14 @@ class TestGuiSmoke(unittest.TestCase):
         self.assertIn("被佔用", app.status_var.get())
 
     def test_entries_apply_and_save(self):
-        """連結／密碼輸入框：未填齊提示狀態列、填了即時套用 hub client、儲存寫入 config.json；
-        連接埠驗證與「下次啟動生效」提示；輸入框高度與表格列高一致。"""
+        """連結／密碼／連接埠輸入框：已移除儲存按鈕；文字變化即時套用 hub client 並自動寫入 config.json；
+        連接埠驗證與「下次啟動生效」即時提示；輸入框高度與表格列高一致。"""
         tmp = os.path.join(self.__class__.__name__ + "-gui-config.json")
         with mock.patch("config.config_path", return_value=tmp):
             try:
                 app, client = self.make_app()
+                self.assertFalse(hasattr(app, "btn_save"))
+                self.assertFalse(hasattr(app, "on_save"))
                 app.url_var.set("")
                 app.pw_var.set("")
 
@@ -133,32 +135,32 @@ class TestGuiSmoke(unittest.TestCase):
                 self.assertFalse(app._apply_entries())
                 self.assertEqual(app.msg_var.get(), "請先填入連結與代理轉發金鑰")
 
-                # 填入後 → 立即套用到 hub client（不必先按儲存）
+                # 填入後 → 立即套用到 hub client 並自動寫入 config.json
                 app.url_var.set("https://hub.example.com/")
                 app.pw_var.set("pw")
                 self.assertTrue(app._apply_entries())
                 self.assertEqual(client.base, "https://hub.example.com")
                 self.assertEqual(client.proxy_password, "pw")
-
-                # 儲存 → 寫入 config.json（保留其他鍵）並回報狀態列
-                app.on_save()
                 self.assertTrue(os.path.exists(tmp))
-                self.assertEqual(app.msg_var.get(), "已儲存設定")
                 cfg = config.load()
                 self.assertEqual(cfg["hub_url"], "https://hub.example.com")
                 self.assertEqual(cfg["proxy_password"], "pw")
                 self.assertEqual(cfg["port"], 8787)
 
-                # 改連接埠 → 存檔成功，但提示下次啟動才生效（本機伺服器已綁 8787）
+                # 改連接埠 → 自動存檔成功，並即時提示下次啟動才生效（本機伺服器已綁 8787）
                 app.port_var.set("9000")
-                app.on_save()
                 self.assertEqual(app.msg_var.get(), "已儲存設定，連接埠於下次啟動生效")
                 self.assertEqual(config.load()["port"], 9000)
 
-                # 無效連接埠 → 狀態列紅字提示，不寫檔
+                # 無效非空連接埠 → 狀態列紅字即時提示，不覆蓋 config.json
                 app.port_var.set("abc")
-                app.on_save()
                 self.assertEqual(app.msg_var.get(), "連接埠需為 1–65535 的數字")
+                self.assertEqual(app.msg_label.cget("fg"), gui.ERROR)
+                self.assertEqual(config.load()["port"], 9000)
+
+                # 清空連接埠準備重打 → 不留錯誤紅字，也不覆蓋 config.json
+                app.port_var.set("")
+                self.assertEqual(app.msg_var.get(), "")
                 self.assertEqual(config.load()["port"], 9000)
 
                 # 輸入框高度 = 表格列高（需求高 + 2×ipady，誤差 ≤ 1px）
@@ -214,7 +216,7 @@ class TestGuiSmoke(unittest.TestCase):
         app._set_busy(True)
         self.assertEqual(app.btn_oauth.cget("text"), "取消 OAuth")
         self.assertEqual(app.btn_oauth.cget("state"), "normal")
-        self.assertEqual(app.btn_save.cget("state"), "disabled")
+        self.assertFalse(hasattr(app, "btn_save"))
         app.on_oauth()
         self.assertTrue(app._oauth_cancel.is_set())
 

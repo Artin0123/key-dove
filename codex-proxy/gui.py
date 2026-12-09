@@ -30,9 +30,9 @@ OK = "#4ade80"
 ERROR = "#f87171"
 FONT_FAMILY = "Microsoft YaHei"
 FONT_SIZE = 11
-PAD_X = 14       # 區塊左右留白（px，依 DPI 縮放）
-BLOCK_GAP = 14    # 統一垂直間距：區塊之間、視窗上下緣、輸入框列之間（px，依 DPI 縮放）
-GAP_H = 8        # 橫向間距：按鈕之間、標籤→輸入框、按鈕→監聽位址（px，依 DPI 縮放）
+PAD_X = 14  # 區塊左右留白（px，依 DPI 縮放）
+BLOCK_GAP = 14  # 統一垂直間距：區塊之間、視窗上下緣、輸入框列之間（px，依 DPI 縮放）
+GAP_H = 8  # 橫向間距：按鈕之間、標籤→輸入框、按鈕→監聽位址（px，依 DPI 縮放）
 
 COLUMNS = ("email", "plan", "primary", "secondary", "status")
 HEADINGS = ("Email", "等級", "主要", "次要", "狀態")
@@ -132,7 +132,9 @@ class App:
         self.port = proxy_port
         self.proxy_ctx = proxy_ctx
         self.busy = False
-        self._oauth_cancel: threading.Event | None = None  # OAuth 等待中非 None；再按一次＝取消
+        self._oauth_cancel: threading.Event | None = (
+            None  # OAuth 等待中非 None；再按一次＝取消
+        )
         self.proxy_ok: bool | None = None
         self._usage_gen = 0
         self.ui_queue: queue.Queue = queue.Queue()
@@ -250,6 +252,9 @@ class App:
         self.url_var = tk.StringVar(value=cfg["hub_url"])
         self.pw_var = tk.StringVar(value=cfg["proxy_password"])
         self.port_var = tk.StringVar(value=str(cfg["port"]))
+        self.url_var.trace_add("write", lambda *_: self._on_entry_changed("url"))
+        self.pw_var.trace_add("write", lambda *_: self._on_entry_changed("pw"))
+        self.port_var.trace_add("write", lambda *_: self._on_entry_changed("port"))
         form = tk.Frame(root, bg=BG)
         form.pack(fill="x", padx=pad_x, pady=(0, gap))
         form.grid_columnconfigure(1, weight=1)
@@ -277,7 +282,10 @@ class App:
         )
         self.entries = []
         for row, (label, var) in enumerate(fields):
-            pady = (0 if row == 0 else row_pad, 0 if row == len(fields) - 1 else row_pad)
+            pady = (
+                0 if row == 0 else row_pad,
+                0 if row == len(fields) - 1 else row_pad,
+            )
             tk.Label(
                 form, text=label, bg=BG, fg=MUTED, font=(FONT_FAMILY, FONT_SIZE)
             ).grid(row=row, column=0, sticky="w", pady=pady)
@@ -298,7 +306,6 @@ class App:
         self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}")
         btns = tk.Frame(root, bg=BG)
         btns.pack(fill="x", padx=pad_x, pady=(0, gap))
-        self.btn_save = self._button(btns, "儲存", self.on_save)
         self.btn_sync = self._button(btns, "同步雲端", self.on_sync)
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
@@ -385,11 +392,14 @@ class App:
     def _set_busy(self, busy: bool) -> None:
         self.busy = busy
         state = "disabled" if busy else "normal"
-        self.btn_save.configure(state=state)
         self.btn_sync.configure(state=state)
         # OAuth 等待期間按鈕變為「取消 OAuth」且保持可按；流程結束（info/error 處理時）回復原文字
         self.btn_oauth.configure(
-            text="取消 OAuth" if busy and self._oauth_cancel is not None else "OAuth 登入",
+            text=(
+                "取消 OAuth"
+                if busy and self._oauth_cancel is not None
+                else "OAuth 登入"
+            ),
             state="disabled" if busy and self._oauth_cancel is None else "normal",
         )
 
@@ -497,22 +507,26 @@ class App:
         self._set_message(message)
         threading.Thread(target=worker, daemon=True).start()
 
-    def on_save(self) -> None:
-        """把輸入框內容寫入 config.json（僅覆寫 hub_url／proxy_password／port 三鍵）。"""
-        if self.busy:
-            return
+    def _on_entry_changed(self, source: str = "") -> None:
+        """輸入框文字變動：即時套用到 hub client，有變更才寫入 config.json；
+        連接埠僅在 1–65535 時儲存，無效非空值於狀態列提示。"""
         url, proxy_password, port = self._entry_values()
-        if not 1 <= port <= 65535:
-            self._set_message("連接埠需為 1–65535 的數字", "error")
-            return
-        cfg = config.load()
-        cfg.update({"hub_url": url, "proxy_password": proxy_password, "port": port})
-        config.save(cfg)
         self.hub.base, self.hub.proxy_password = url, proxy_password
-        self._set_message(
-            "已儲存設定，連接埠於下次啟動生效" if port != self.port else "已儲存設定",
-            "ok",
-        )
+        port_raw = self.port_var.get().strip()
+        port_valid = 1 <= port <= 65535
+        changed = config.save_entries(url, proxy_password, port if port_valid else None)
+        if source != "port" or self.busy:
+            return
+        if port_raw and not port_valid:
+            self._set_message("連接埠需為 1–65535 的數字", "error")
+        elif port_valid and port != self.port:
+            if changed:
+                self._set_message("已儲存設定，連接埠於下次啟動生效", "ok")
+        elif self.msg_var.get() in (
+            "連接埠需為 1–65535 的數字",
+            "已儲存設定，連接埠於下次啟動生效",
+        ):
+            self._set_message("")
 
     def on_sync(self) -> None:
         if self.busy or not self._apply_entries():
@@ -575,7 +589,9 @@ class App:
 
     def on_oauth(self) -> None:
         if self.busy:
-            if self._oauth_cancel is not None:  # 等待回呼中 → 再按一次＝取消（≤1 秒生效）
+            if (
+                self._oauth_cancel is not None
+            ):  # 等待回呼中 → 再按一次＝取消（≤1 秒生效）
                 self._oauth_cancel.set()
             return
         if not self._apply_entries():
