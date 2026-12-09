@@ -23,8 +23,8 @@
 ## 日常使用
 
 1. 首次使用，二選一：
-   - **一鍵安裝**（免 clone）：在任何資料夾執行 `irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex`，會於執行路徑產生 `codex-proxy\`（下載全部檔案、從 `codex-proxy.svg` 生成 `codex-proxy.ico`、編譯 `codex-proxy.exe`）並直接啟動；重複執行即為更新，既有 `config.json` 不覆蓋（需 Windows 10 1803+ 內建 `tar.exe` 與 Python）。
-   - 或在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
+   - **一鍵安裝**（免 clone）：在任何資料夾執行 `irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex`，會於執行路徑產生 `codex-proxy\`（下載全部檔案、從 `codex-proxy.svg` 生成 `codex-proxy.ico`、編譯出 `codex-proxy.exe`，不開啟視窗）；重複執行即為更新，既有 `config.json` 不覆蓋（需 Windows 10 1803+ 內建 `tar.exe` 與 Python）。
+   - 或於本資料夾執行 `iex (gc -Raw -Encoding UTF8 .\install.ps1)`（不下載，只從 `codex-proxy.svg` 產生 `codex-proxy.ico` 並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
 3. 視窗由上而下為：帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）→ KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框 → 按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）→ 狀態列。**所有提示與錯誤訊息都顯示在狀態列（錯誤紅字、成功綠字），不使用任何彈窗**：
    - **儲存**：把連結、代理轉發金鑰與連接埠寫入 `config.json`（其餘鍵原樣保留）；連接埠改動於下次啟動生效，無效值會在狀態列提示
@@ -45,8 +45,8 @@
 :: 跑測試（於 api-test 根目錄；本機 mock KEY DOVE 與 mock 上游，永不碰真實帳號）
 python -m unittest tests/test_proxy.py tests/test_gui.py
 
-:: 重新編譯 4.5 KB 啟動器（改了 launcher.cs 後，於本資料夾執行）
-build_launcher.cmd
+:: 重新編譯 4.5 KB 啟動器（改了 launcher.cs 後，於本資料夾執行；不下載）
+iex (gc -Raw -Encoding UTF8 .\install.ps1)
 
 :: 人工端對端驗證 exe（於 api-test 根目錄；起 mock KEY DOVE 並把 URL 寫進 codex-proxy/e2e-ports.json，Ctrl+C 結束）
 python tests/e2e_codex_hub.py
