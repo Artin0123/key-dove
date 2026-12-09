@@ -1,4 +1,4 @@
-﻿# codex-proxy 一鍵安裝：於執行的目前路徑產生 codex-proxy\（全部檔案＋自動生成 codex-proxy.ico＋編譯 codex-proxy.exe）後直接啟動。
+# codex-proxy 一鍵安裝：於執行的目前路徑產生 codex-proxy\（全部檔案＋自動生成 codex-proxy.ico＋編譯 codex-proxy.exe）後直接啟動。
 #   irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex
 # 重複執行即為更新；已存在的 config.json 不會被覆蓋（不入庫，不會隨 tarball 下載）。
 # 需求：Windows 10 1803+（內建 tar.exe 與 .NET Framework csc.exe）＋ PATH 中的 Python（python 或 py）。
