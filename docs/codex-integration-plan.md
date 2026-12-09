@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token、`proxy_disabled` 與額度；**網頁端維持低頻只看每日巡檢快照，不做即時餘額同步**；本機視窗則可直接直連 `wham/usage` 呈現即時餘額（資料留在本機記憶體更新 UI，不高頻回寫 D1）。
    - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-dove` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本機直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
 5. **本機 OAuth 一鍵登入 ＋ 原始 Payload 背景日誌上報**：
-   - 點選「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。
+   - 點選「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。等待回呼期間（逾時 `OAUTH_WAIT_S = 300` 秒）「OAuth 登入」按鈕變為「取消 OAuth」且可按，點選即取消並立即釋放 1455，不需等到逾時。
    - 每次轉發完成後，背景非同步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-dove`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「請求紀錄」分頁檢視本機客戶端看不到的原始請求／回應細節。
 
 #### 階段二實作補充（2026-12-06 交付時確立的具體語意）
@@ -262,7 +262,7 @@ KEEPALIVE_PROMPT = "only reply 1."
 - **設定**：直接整合於既有 `SettingsDialog.tsx`（共用 Discord Webhook 與 GitHub Actions URL；原「最多重試次數」更名為「`API Key 最多重試次數`」）。
 
 #### 本機 Tkinter 視窗（`api-test/codex-proxy/` 子資料夾；測試併入 `api-test/tests/`）
-- 視窗預設與最小尺寸皆為 `660×420`（依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-dove` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）。
+- 視窗預設與最小尺寸皆為 `660×380` 起跳（實際高度由內容決定；依系統 DPI 自動等比縮放並確保按鈕不裁切）、深色平面風（底色對齊 `key-dove` 深色主題 `#0f172a` / `#1e293b`、淺色文字 `#e2e8f0`、原生深色標題列、高 DPI）；表格固定可視 6 列（`Treeview height=6`），更多帳號由深色垂直捲軸捲動，視窗高度不隨帳號數膨脹。
 - 視窗由上而下僅包含以下 4 塊（**禁止新增 Log 檢視區、系統托盤、暗亮切換或額外分頁；所有提示與錯誤一律顯示於狀態列，不使用任何彈窗**）：
   ```text
   +-------------------------------------------------------------------+

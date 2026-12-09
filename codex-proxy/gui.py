@@ -1,4 +1,4 @@
-"""Tkinter 深色平面視窗（660x420 起跳，依 DPI 縮放）：帳號表格＋連結／代理轉發金鑰／連接埠輸入框＋按鈕列（右下角顯示監聽位址）＋底部狀態列。
+"""Tkinter 深色平面視窗（660x380 起跳，依 DPI 縮放）：帳號表格＋連結／代理轉發金鑰／連接埠輸入框＋按鈕列（右下角顯示監聽位址）＋底部狀態列。
 
 嚴格禁止加戲（規劃書第 6.3 節）：沒有 Log 檢視區、系統托盤、暗亮切換或額外分頁；所有提示與錯誤一律顯示於狀態列，不使用任何彈窗。
 跨執行緒一律透過 queue + root.after() 更新 UI。
@@ -106,8 +106,8 @@ def _scale_tk(root: tk.Tk) -> float:
 
 
 def hscroll_visible(first, last) -> bool:
-    """水平捲軸顯示決策（純邏輯，供測試直接驗證）：
-    內容寬度超出可視範圍（已捲動或右侧還有未顯示部分）才顯示；壞輸入視為不需要。"""
+    """捲軸顯示決策（水平／垂直共用，純邏輯供測試直接驗證）：
+    內容超出可視範圍（已捲動或另一側還有未顯示部分）才顯示；壞輸入視為不需要。"""
     try:
         f, l = float(first), float(last)
     except (TypeError, ValueError):
@@ -132,6 +132,7 @@ class App:
         self.port = proxy_port
         self.proxy_ctx = proxy_ctx
         self.busy = False
+        self._oauth_cancel: threading.Event | None = None  # OAuth 等待中非 None；再按一次＝取消
         self.proxy_ok: bool | None = None
         self._usage_gen = 0
         self.ui_queue: queue.Queue = queue.Queue()
@@ -185,6 +186,19 @@ class App:
             "Dark.Horizontal.TScrollbar",
             background=[("active", SELECTED), ("pressed", BORDER)],
         )
+        style.configure(
+            "Dark.Vertical.TScrollbar",
+            background=CARD,
+            troughcolor="#0b1220",
+            bordercolor=BORDER,
+            arrowcolor=MUTED,
+            relief="flat",
+            borderwidth=0,
+        )
+        style.map(
+            "Dark.Vertical.TScrollbar",
+            background=[("active", SELECTED), ("pressed", BORDER)],
+        )
 
         self._cell_font = tkfont.Font(root=root, family=FONT_FAMILY, size=FONT_SIZE)
         self._head_font = tkfont.Font(
@@ -204,14 +218,21 @@ class App:
             mid, orient="horizontal", style="Dark.Horizontal.TScrollbar"
         )
         self._hscroll_visible = False
+        self.vscroll = ttk.Scrollbar(
+            mid, orient="vertical", style="Dark.Vertical.TScrollbar"
+        )
+        self._vscroll_visible = False
         self.tree = ttk.Treeview(
             mid,
             columns=COLUMNS,
             show="headings",
             selectmode="browse",
+            height=6,  # 固定可視 6 列；更多帳號靠垂直捲軸，視窗高度不隨帳號數膨脹
             xscrollcommand=self._on_xscroll,
+            yscrollcommand=self._on_yscroll,
         )
         self.hscroll.configure(command=self.tree.xview)
+        self.vscroll.configure(command=self.tree.yview)
         self.tree.tag_configure("odd", background=CARD_ALT)
         self.tree.tag_configure("even", background=CARD)
         self.tree.bind("<Double-1>", lambda _e: self.on_set_active())
@@ -305,7 +326,7 @@ class App:
 
         root.update_idletasks()
         win_w = max(round(660 * scale), root.winfo_reqwidth())
-        win_h = max(round(420 * scale), root.winfo_reqheight())
+        win_h = max(round(380 * scale), root.winfo_reqheight())
         pos_x = max(0, (root.winfo_screenwidth() - win_w) // 2)
         pos_y = max(0, (root.winfo_screenheight() - win_h) // 2)
         self.default_size = (win_w, win_h)
@@ -366,7 +387,11 @@ class App:
         state = "disabled" if busy else "normal"
         self.btn_save.configure(state=state)
         self.btn_sync.configure(state=state)
-        self.btn_oauth.configure(state=state)
+        # OAuth 等待期間按鈕變為「取消 OAuth」且保持可按；流程結束（info/error 處理時）回復原文字
+        self.btn_oauth.configure(
+            text="取消 OAuth" if busy and self._oauth_cancel is not None else "OAuth 登入",
+            state="disabled" if busy and self._oauth_cancel is None else "normal",
+        )
 
     def _set_message(self, text: str, kind: str = "info") -> None:
         """狀態列訊息：info 淺色／ok 綠色／error 紅色。"""
@@ -386,11 +411,21 @@ class App:
         self.hscroll.set(first, last)
         if hscroll_visible(first, last):
             if not self._hscroll_visible:
-                self.hscroll.grid(row=1, column=0, sticky="ew")
+                self.hscroll.grid(row=1, column=0, columnspan=2, sticky="ew")
                 self._hscroll_visible = True
         elif self._hscroll_visible:
             self.hscroll.grid_remove()
             self._hscroll_visible = False
+
+    def _on_yscroll(self, first: str, last: str) -> None:
+        self.vscroll.set(first, last)
+        if hscroll_visible(first, last):  # 與水平捲軸同一決策
+            if not self._vscroll_visible:
+                self.vscroll.grid(row=0, column=1, sticky="ns")
+                self._vscroll_visible = True
+        elif self._vscroll_visible:
+            self.vscroll.grid_remove()
+            self._vscroll_visible = False
 
     def _fit_columns(self, rows: list) -> None:
         pad = round(20 * self._scale)
@@ -539,16 +574,26 @@ class App:
                 pool.submit(self._fetch_one_usage, acct, gen)
 
     def on_oauth(self) -> None:
-        if self.busy or not self._apply_entries():
+        if self.busy:
+            if self._oauth_cancel is not None:  # 等待回呼中 → 再按一次＝取消（≤1 秒生效）
+                self._oauth_cancel.set()
             return
+        if not self._apply_entries():
+            return
+        self._oauth_cancel = threading.Event()
         self._start_worker("OAuth 登入中…", self._oauth_worker)
 
     def _oauth_worker(self) -> None:
         try:
-            fields = oauth.run_flow(self.hub)
+            fields = oauth.run_flow(self.hub, cancel=self._oauth_cancel)
+        except oauth.OAuthCancelled:
+            self.put("info", "已取消 OAuth 登入")
+            return
         except Exception as err:
             self.put("error", f"OAuth 登入失敗：{err}")
             return
+        finally:
+            self._oauth_cancel = None
         self.put(
             "info",
             f"已上傳帳號 {fields.get('email') or fields.get('account_id')}，正在同步雲端",

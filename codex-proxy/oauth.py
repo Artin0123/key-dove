@@ -54,6 +54,10 @@ class OAuthError(Exception):
     pass
 
 
+class OAuthCancelled(OAuthError):
+    """使用者主動取消（再按一次 OAuth 鈕）；不視為失敗，狀態列以 info 顯示。"""
+
+
 def build_authorize_url(code_challenge: str, state: str = "") -> str:
     params = {
         "response_type": "code",
@@ -125,12 +129,15 @@ def wait_for_callback(
     timeout_s: float = OAUTH_WAIT_S,
     expected_state: str = "",
     server: _CallbackServer | None = None,
+    cancel: threading.Event | None = None,
 ) -> str:
-    """阻塞等待瀏覽器回呼；逾時或被拒絕拋 OAuthError。回傳 code。"""
+    """阻塞等待瀏覽器回呼；逾時、被拒絕或取消拋 OAuthError。回傳 code。"""
     srv = server if server is not None else _CallbackServer(expected_state=expected_state)
     try:
         deadline = time.monotonic() + timeout_s
         while srv.code is None and srv.error is None:
+            if cancel is not None and cancel.is_set():
+                raise OAuthCancelled("已取消登入")
             if time.monotonic() > deadline:
                 raise OAuthError("等待瀏覽器登入逾時（未收到 callback）")
             srv.handle_request()
@@ -201,11 +208,12 @@ def build_cpa_fields(tokens: dict) -> dict:
     }
 
 
-def run_flow(hub_client) -> dict:
+def run_flow(hub_client, cancel: threading.Event | None = None) -> dict:
     """一鍵 OAuth：先繫結 1455 → 開瀏覽器 → 等 callback → 換 token → 上傳雲端。回傳上傳欄位。
 
     供 GUI 背景執行緒呼叫（內含阻塞等待）；port 1455 被佔用時在繫結階段即報錯，
     不會先開出無效的瀏覽器授權頁，也消除快速回呼競態。
+    cancel 由 GUI 提供：等待回呼期間被設定即提前結束（OAuthCancelled）。
     """
     code_verifier, code_challenge = make_pkce()
     state = secrets.token_urlsafe(32)
@@ -220,7 +228,7 @@ def run_flow(hub_client) -> dict:
     except Exception:
         server.server_close()
         raise
-    code = wait_for_callback(expected_state=state, server=server)
+    code = wait_for_callback(expected_state=state, server=server, cancel=cancel)
     tokens = exchange_code(code, code_verifier)
     fields = build_cpa_fields(tokens)
     hub_client.post_oauth(fields)

@@ -534,6 +534,19 @@ class TestOAuthHelpers(unittest.TestCase):
             hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
         self.assertEqual(challenge, expected)
 
+    def test_wait_for_callback_cancel(self):
+        """取消事件被設定：立即抛 OAuthCancelled（不等到逾時）並關閉 server。"""
+        srv = oauth._CallbackServer(expected_state="s")
+        cancel = threading.Event()
+        cancel.set()
+        with self.assertRaises(oauth.OAuthCancelled):
+            oauth.wait_for_callback(timeout_s=5, expected_state="s", server=srv, cancel=cancel)
+        # 逾時路徑不變：無 callback 且未取消 → OAuthError
+        srv2 = oauth._CallbackServer(expected_state="s")
+        with self.assertRaises(oauth.OAuthError) as ctx:
+            oauth.wait_for_callback(timeout_s=0.2, expected_state="s", server=srv2)
+        self.assertNotIsInstance(ctx.exception, oauth.OAuthCancelled)
+
     def test_authorize_url_params(self):
         url = oauth.build_authorize_url("challenge", state="test-state-123")
         self.assertIn("code_challenge=challenge", url)

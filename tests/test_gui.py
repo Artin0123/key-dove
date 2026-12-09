@@ -2,6 +2,7 @@
 
 import os
 import sys
+import threading
 import unittest
 from unittest import mock
 
@@ -195,6 +196,34 @@ class TestGuiSmoke(unittest.TestCase):
         open_hub.assert_not_called()
         self.assertEqual(app.msg_var.get(), "請先填入 KEY DOVE 連結")
 
+    def test_oauth_click_again_cancels(self):
+        """OAuth 等待中：按鈕變為「取消 OAuth」且可按，點選即設定取消；同步中則維持「OAuth 登入」且停用。"""
+        app, _ = self.make_app()
+
+        # 同步忙碌中：OAuth 按鈕維持原文字並停用（無取消對象）
+        app._set_busy(True)
+        self.assertEqual(app.btn_sync.cget("state"), "disabled")
+        self.assertEqual(app.btn_oauth.cget("text"), "OAuth 登入")
+        self.assertEqual(app.btn_oauth.cget("state"), "disabled")
+        app.on_oauth()  # 停用中觸發也不應有任何效果
+        self.assertIsNone(app._oauth_cancel)
+        app._set_busy(False)
+
+        # OAuth 等待中：按鈕變為「取消 OAuth」且可按，點選即取消
+        app._oauth_cancel = threading.Event()
+        app._set_busy(True)
+        self.assertEqual(app.btn_oauth.cget("text"), "取消 OAuth")
+        self.assertEqual(app.btn_oauth.cget("state"), "normal")
+        self.assertEqual(app.btn_save.cget("state"), "disabled")
+        app.on_oauth()
+        self.assertTrue(app._oauth_cancel.is_set())
+
+        # 流程結束（info/error 佇列處理）→ 回復原文字並解鎖
+        app._oauth_cancel = None
+        app._set_busy(False)
+        self.assertEqual(app.btn_oauth.cget("text"), "OAuth 登入")
+        self.assertEqual(app.btn_oauth.cget("state"), "normal")
+
     def test_long_email_fits_columns_and_hscroll_logic(self):
         """超長 Email 撐寬 email 欄 + 水平捲軸決策——全程不顯示視窗。
         顯示分支用純邏輯與直接驅動回呼驗證（不依賴實際渲染/DPI）。"""
@@ -256,6 +285,16 @@ class TestGuiSmoke(unittest.TestCase):
         app._on_xscroll("0.0", "1.0")
         self.assertFalse(app._hscroll_visible)
         self.assertEqual(app.hscroll.winfo_manager(), "")
+
+        # 垂直捲軸：固定可視 6 列，與水平同一決策開關
+        self.assertEqual(int(app.tree.cget("height")), 6)
+        self.assertFalse(app._vscroll_visible)
+        app._on_yscroll("0.2", "0.8")
+        self.assertTrue(app._vscroll_visible)
+        self.assertEqual(app.vscroll.winfo_manager(), "grid")
+        app._on_yscroll("0.0", "1.0")
+        self.assertFalse(app._vscroll_visible)
+        self.assertEqual(app.vscroll.winfo_manager(), "")
 
 
 if __name__ == "__main__":
