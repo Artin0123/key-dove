@@ -22,7 +22,9 @@
 
 ## 日常使用
 
-1. 首次使用先在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
+1. 首次使用，二選一：
+   - **一鍵安裝**（免 clone）：在任何資料夾執行 `irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex`，會於執行路徑產生 `codex-proxy\`（下載全部檔案、從 `codex-proxy.svg` 生成 `codex-proxy.ico`、編譯 `codex-proxy.exe`）並直接啟動；重複執行即為更新，既有 `config.json` 不覆蓋（需 Windows 10 1803+ 內建 `tar.exe` 與 Python）。
+   - 或在本資料夾執行 `build_launcher.cmd`（會自動從 `codex-proxy.svg` 產生 `codex-proxy.ico`，並用 Windows 內建 .NET `csc.exe` 編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
 3. 視窗由上而下為：帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）→ KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框 → 按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）→ 狀態列。**所有提示與錯誤訊息都顯示在狀態列（錯誤紅字、成功綠字），不使用任何彈窗**：
    - **儲存**：把連結、代理轉發金鑰與連接埠寫入 `config.json`（其餘鍵原樣保留）；連接埠改動於下次啟動生效，無效值會在狀態列提示
