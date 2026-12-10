@@ -58,8 +58,8 @@ def main() -> None:
         server.serve_forever()
 
     threading.Thread(target=run_proxy, daemon=True, name="proxy").start()
-    root.deiconify()
     gui.apply_dark_titlebar(root)
+    root.deiconify()
     root.protocol("WM_DELETE_WINDOW", root.destroy)
     root.mainloop()
 
