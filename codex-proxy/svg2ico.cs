@@ -473,19 +473,31 @@ internal sealed class SvgRenderer
                 if (Math.Abs(p1.X - p2.X) < 0.0001f && Math.Abs(p1.Y - p2.Y) < 0.0001f)
                     p2 = new PointF(p1.X + 1f, p1.Y);
 
+                // GDI+ LinearGradientBrush 預設為 Tile（重複平鋪），超出 [p1, p2] 的旋轉邊角會突變回起/終點色；
+                // 將線段兩端各延伸 10 倍並用 ColorBlend 固定兩端純色，以模擬 SVG 預設的 spreadMethod="pad"。
+                float dx = p2.X - p1.X;
+                float dy = p2.Y - p1.Y;
+                float pad = 10f;
+                float total = 1f + 2f * pad;
+                PointF ep1 = new PointF(p1.X - dx * pad, p1.Y - dy * pad);
+                PointF ep2 = new PointF(p2.X + dx * pad, p2.Y + dy * pad);
+
                 Color first = WithAlpha(lg.Stops[0].Color, alpha);
                 Color last = WithAlpha(lg.Stops[lg.Stops.Count - 1].Color, alpha);
-                LinearGradientBrush lgb = new LinearGradientBrush(p1, p2, first, last);
-                if (lg.Stops.Count > 2)
+                LinearGradientBrush lgb = new LinearGradientBrush(ep1, ep2, first, last);
+
+                int n = lg.Stops.Count;
+                ColorBlend cb = new ColorBlend(n + 2);
+                cb.Positions[0] = 0f;
+                cb.Colors[0] = first;
+                for (int i = 0; i < n; i++)
                 {
-                    ColorBlend cb = new ColorBlend(lg.Stops.Count);
-                    for (int i = 0; i < lg.Stops.Count; i++)
-                    {
-                        cb.Positions[i] = lg.Stops[i].Offset;
-                        cb.Colors[i] = WithAlpha(lg.Stops[i].Color, alpha);
-                    }
-                    lgb.InterpolationColors = cb;
+                    cb.Positions[i + 1] = (pad + lg.Stops[i].Offset) / total;
+                    cb.Colors[i + 1] = WithAlpha(lg.Stops[i].Color, alpha);
                 }
+                cb.Positions[n + 1] = 1f;
+                cb.Colors[n + 1] = last;
+                lgb.InterpolationColors = cb;
                 return lgb;
             }
         }

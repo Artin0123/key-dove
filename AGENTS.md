@@ -3,3 +3,4 @@
 - Test against `?mock` or a local mock provider, never a real key.
 - Record the last-updated date and maintenance status at the top of each file in `docs/`. `docs/decision.md` is maintained for selection rationale and trade-offs (update it when changing error grouping, dead keys, single-key reruns, sample clipping or auth). `README.md` carries only what an operator has to do.
 - Write all Chinese copy in Traditional Chinese (zh-TW) with Taiwanese terms; keep English for proper nouns and technical identifiers (e.g. `Codex`, `OAuth`, `D1`, `KV`).
+- All `.ps1` files (e.g. `codex-proxy/install.ps1`) MUST use **UTF-8 without BOM** (`irm | iex` in Windows PowerShell 5.1 fails if a BOM `EF BB BF` is present); verify bytes after editing.
