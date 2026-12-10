@@ -1,15 +1,16 @@
-# codex-proxy 安裝／編譯腳本（取代 build_launcher.cmd），依執行位置自動切換模式：
+﻿# codex-proxy 安裝／編譯腳本（取代 build_launcher.cmd），依執行位置自動切換模式：
 #   1) 在任何資料夾一行安裝（下載到 .\codex-proxy\ → 生成 codex-proxy.ico → 編譯 codex-proxy.exe，不開啟視窗）：
 #      irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex
 #      重複執行即為更新；既有 config.json 不在 repo 中，不會被覆蓋。
 #   2) 在 codex-proxy\ 內重新編譯（改了 .py / launcher.cs / .svg 後；偵測到 launcher.cs 就不下載）：
-#      iex (gc -Raw -Encoding UTF8 .\install.ps1)
-#      （本檔無 BOM，Windows PowerShell 5.1 必須用此 iex 形式，不能用 -File，以免以 ANSI 誤讀）
-# 需求：Windows 10 1803+（內建 tar.exe 與 .NET Framework csc.exe）＋ PATH 中的 Python（python 或 py）。
+#      .\install.ps1
+#      （本檔採 UTF-8 with BOM，Windows PowerShell 5.1 與 PowerShell 7 皆可直接執行）
+# 需求：Windows 10 1803+（內建 tar.exe 與 .NET Framework csc.exe）；執行程式需 PATH 中的 Python（python.exe）。
 
 $prevProgress = $ProgressPreference
 $prevEAP = $ErrorActionPreference
 $tmp = $null
+$iconExe = $null
 try {
     $ProgressPreference = 'SilentlyContinue' # PS 5 的進度條會嚴重拖慢 Invoke-WebRequest
     $ErrorActionPreference = 'Stop'
@@ -38,26 +39,27 @@ try {
         Copy-Item -Path (Join-Path $src '*') -Destination $dest -Force
     }
 
-    # Python：生成 ico 用，程式本身也以 Python 執行
-    $pyCmd = 'python'; $pyArgs = @()
-    if (-not (Get-Command $pyCmd -ErrorAction SilentlyContinue)) {
-        if (Get-Command py -ErrorAction SilentlyContinue) { $pyCmd = 'py'; $pyArgs = @('-3') }
-        else { throw '找不到 Python；請安裝並勾選「Add python.exe to PATH」：https://www.python.org/downloads/' }
-    }
-    & $pyCmd @pyArgs (Join-Path $dest 'build_icon.py')
-    if ($LASTEXITCODE -ne 0) { throw 'build_icon.py 執行失敗，無法生成 codex-proxy.ico' }
-
-    # .NET Framework csc.exe 編譯無黑窗啟動器（參數與舊 build_launcher.cmd 相同）
-    $exe = Join-Path $dest 'codex-proxy.exe'
+    # .NET Framework csc.exe：先編譯 svg2ico.cs 轉出 codex-proxy.ico，再編譯無黑窗啟動器 codex-proxy.exe
     $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
     if (-not (Test-Path $csc)) { $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe' }
     if (-not (Test-Path $csc)) { throw '找不到 .NET Framework csc.exe，無法編譯 codex-proxy.exe' }
-    & $csc /nologo /target:winexe /optimize+ "/win32icon:$(Join-Path $dest 'codex-proxy.ico')" "/out:$exe" (Join-Path $dest 'launcher.cs')
+
+    $ico = Join-Path $dest 'codex-proxy.ico'
+    $iconExe = Join-Path ([IO.Path]::GetTempPath()) ("codex-proxy-icogen-" + [guid]::NewGuid().ToString('N') + ".exe")
+    & $csc /nologo /utf8output /codepage:65001 /target:exe /optimize+ /r:System.dll /r:System.Drawing.dll /r:System.Xml.dll "/out:$iconExe" (Join-Path $dest 'svg2ico.cs')
+    if ($LASTEXITCODE -ne 0) { throw 'csc.exe 編譯 svg2ico.cs 失敗' }
+
+    & $iconExe (Join-Path $dest 'codex-proxy.svg') $ico
+    if ($LASTEXITCODE -ne 0) { throw 'svg2ico.exe 執行失敗，無法生成 codex-proxy.ico' }
+
+    $exe = Join-Path $dest 'codex-proxy.exe'
+    & $csc /nologo /target:winexe /optimize+ "/win32icon:$ico" "/out:$exe" (Join-Path $dest 'launcher.cs')
     if ($LASTEXITCODE -ne 0) { throw 'csc.exe 編譯 codex-proxy.exe 失敗' }
 
     Write-Host "完成：$exe（雙擊即可啟動）"
 }
 finally {
+    if ($iconExe -and (Test-Path $iconExe)) { Remove-Item $iconExe -Force -ErrorAction SilentlyContinue }
     if ($tmp -and (Test-Path $tmp)) { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     $ProgressPreference = $prevProgress
     $ErrorActionPreference = $prevEAP

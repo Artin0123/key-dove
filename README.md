@@ -111,6 +111,20 @@
 3. 點選頂部欄「設定」填入 Discord Webhook URL（瀏覽器端測試通知受 CSP `connect-src` 限制僅放行 `discord.com` 與 `discordapp.com`，自架代理網域需同步更新 `_worker.js`）、GitHub Actions URL（設定後啟用「測試結果」右上角「立即執行 / 檢視紀錄 ↗」按鈕），以及代理轉發金鑰與重試參數。
 4. 在「測試結果」點選「立即執行 / 檢視紀錄 ↗」手動觸發 workflow，或等待每日定時任務（UTC 00:00）完成（執行期間全域標題旁顯示 `⏳ 執行中`）；完成後至「測試結果」與「失效金鑰」檢視彙總與對帳結果。
 
+### 7. Codex 本機代理（`codex-proxy`）
+
+`codex-proxy/` 是零依賴的 Windows 本機代理（純 Python 標準庫 Tkinter 視窗＋無黑窗 `.exe` 啟動器），用來把 KEY DOVE（D1）上的多個 Codex 帳號合併成單一本機 **OpenAI Responses API** 端點（預設 `http://127.0.0.1:8787/v1/responses`）。
+
+- **一鍵安裝／更新**（免 clone，需 Windows 10 1803+ 內建 `tar.exe`、`.NET Framework csc.exe` 與 Python）：
+  ```powershell
+  irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex
+  ```
+- **本機重新編譯**（於 `codex-proxy\` 目錄內執行；先透過 `svg2ico.cs` 從 `codex-proxy.svg` 產生 `codex-proxy.ico`，再編譯 `codex-proxy.exe`）：
+  ```powershell
+  .\install.ps1
+  ```
+- **日常使用**：雙擊 `codex-proxy.exe` 開啟視窗，填入 KEY DOVE 網址、「代理轉發金鑰」與本機連接埠（預設 `8787`），即可「同步雲端」、「OAuth 登入」或切換主力帳號；詳細欄位與狀態說明見 [codex-proxy/README.md](./codex-proxy/README.md)。
+
 ## 認證與環境變數一覽
 
 所有 `/api/*` 端點均須認證，支援 `Authorization: Bearer <ADMIN_PASSWORD>`（供指令碼與 GHA 使用）或登入後簽發的 30 天 HttpOnly `atk_session` cookie（`SameSite=Strict; Path=/api`）；`/api/codex/*` 另接受 `Bearer <代理轉發金鑰>`（codex-proxy 本機代理用，與 `/proxy/*` 同一把）。更換 `ADMIN_PASSWORD` 或調升 `_worker.js` 中的 `SESSION_VERSION` 會使所有已簽發 cookie 失效。
