@@ -1,10 +1,10 @@
-﻿# codex-proxy 安裝／編譯腳本（取代 build_launcher.cmd），依執行位置自動切換模式：
+# codex-proxy 安裝／編譯腳本（取代 build_launcher.cmd），依執行位置自動切換模式：
 #   1) 在任何資料夾一行安裝（下載到 .\codex-proxy\ → 生成 codex-proxy.ico → 編譯 codex-proxy.exe，不開啟視窗）：
 #      irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex
 #      重複執行即為更新；既有 config.json 不在 repo 中，不會被覆蓋。
 #   2) 在 codex-proxy\ 內重新編譯（改了 .py / launcher.cs / .svg 後；偵測到 launcher.cs 就不下載）：
 #      .\install.ps1
-#      （本檔採 UTF-8 with BOM，Windows PowerShell 5.1 與 PowerShell 7 皆可直接執行）
+#      （編碼：必須為 UTF-8 無 BOM；irm | iex 執行時含 BOM 會使第一行註解失效報錯）
 # 需求：Windows 10 1803+（內建 tar.exe 與 .NET Framework csc.exe）；執行程式需 PATH 中的 Python（python.exe）。
 
 $prevProgress = $ProgressPreference
