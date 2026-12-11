@@ -303,7 +303,7 @@ export function formatProxyTestDuration(
   options?: { compact?: boolean },
 ): string {
   const n = Math.max(0, Number(ms) || 0);
-  const sep = options?.compact ? "" : " ";
+  const sep = options?.compact === false ? " " : "";
   if (n < 1000) return `${Math.round(n)}${sep}ms`;
   return `${(n / 1000).toFixed(2).replace(/\.?0+$/, "")}${sep}s`;
 }
