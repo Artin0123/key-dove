@@ -58,6 +58,17 @@ def apply_windows_dpi() -> None:
             pass
 
 
+def apply_app_id() -> None:
+    """設定獨立的 AppUserModelID，避免與其他透過 python.exe 啟動的視窗合併工作列圖示。"""
+    try:
+        fn = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID
+        fn.argtypes = [ctypes.c_wchar_p]
+        fn.restype = ctypes.c_long
+        fn("Artin0123.key-dove.codex-proxy")
+    except Exception:
+        pass
+
+
 def apply_dark_titlebar(root: tk.Tk) -> None:
     """原生深色標題列（Win10/11 DWMWA_USE_IMMERSIVE_DARK_MODE；Win11 順帶對齊視窗底色）。"""
     try:

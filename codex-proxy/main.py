@@ -24,6 +24,7 @@ if __package__ in (None, ""):
 
 def main() -> None:
     gui.apply_windows_dpi()
+    gui.apply_app_id()
     config.ensure_exists()
     cfg = config.load()
 
