@@ -39,8 +39,8 @@ HEADINGS = ("Email", "等級", "主要", "次要", "狀態")
 BASE_COL_WIDTHS = {
     "email": 270,
     "plan": 70,
-    "primary": 75,
-    "secondary": 75,
+    "primary": 105,
+    "secondary": 105,
     "status": 95,
 }
 
@@ -239,7 +239,7 @@ class App:
         self.tree.tag_configure("even", background=CARD)
         self.tree.bind("<Button-1>", self._block_separator)
         self.tree.bind("<Motion>", self._block_separator)
-        self.tree.bind("<Double-1>", lambda _e: self.on_set_active())
+        self.tree.bind("<Double-1>", self._on_double_click)
         for col, heading in zip(COLUMNS, HEADINGS):
             anchor = "w" if col == "email" else "center"
             self.tree.heading(col, text=heading, anchor=anchor)
@@ -423,6 +423,10 @@ class App:
         if self.tree.identify_region(event.x, event.y) == "separator":
             return "break"
         return None
+
+    def _on_double_click(self, event) -> None:
+        if self.tree.identify_region(event.x, event.y) == "cell":
+            self.on_set_active()
 
     def _on_xscroll(self, first: str, last: str) -> None:
         self.hscroll.set(first, last)

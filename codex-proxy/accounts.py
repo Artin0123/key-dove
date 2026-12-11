@@ -237,13 +237,42 @@ class AccountManager:
             return out
 
     @staticmethod
+    def _format_window_countdown(w: dict, fetched_at) -> str:
+        """先加 60 秒再無條件捨去（d / h / m，前補等寬空白 U+2007）；無重置時間時回空字串。"""
+        now_sec = time.time()
+        target_sec = None
+        reset_at = w.get("resetAt")
+        reset_after = w.get("resetAfterSeconds")
+        if isinstance(reset_at, (int, float)) and reset_at > 0:
+            target_sec = float(reset_at)
+        elif isinstance(reset_after, (int, float)):
+            base = float(fetched_at) if isinstance(fetched_at, (int, float)) and fetched_at > 0 else now_sec
+            target_sec = base + float(reset_after)
+        if target_sec is None:
+            return ""
+        rem = target_sec - now_sec
+        if rem <= 0:
+            return ""
+        adj = int(rem + 60)
+        if adj >= 86400:
+            n, unit = adj // 86400, "d"
+        elif adj >= 3600:
+            n, unit = adj // 3600, "h"
+        else:
+            n, unit = adj // 60, "m"
+        return f"\u2007{n}{unit}" if n < 10 else f"{n}{unit}"
+
+    @staticmethod
     def _window_pct(acct: Account, name: str) -> str:
         usage = acct.local_usage or acct.usage
         if not usage:
             return "—"
+        fetched_at = usage.get("fetchedAt")
         for w in usage.get("windows") or []:
             if isinstance(w, dict) and w.get("name") == name:
                 used = w.get("usedPercent")
                 if isinstance(used, (int, float)):
-                    return f"{max(0.0, 100.0 - float(used)):.0f}%"
+                    pct = f"{max(0.0, 100.0 - float(used)):.0f}%"
+                    cd = AccountManager._format_window_countdown(w, fetched_at)
+                    return f"{pct} ({cd})" if cd else pct
         return "—"

@@ -89,15 +89,16 @@ function formatRelativeSeconds(
   secs: number,
 ): { value: string; unit: string } | null {
   if (secs <= 0) return null;
-  if (secs >= 86400) {
-    return { value: String(Math.ceil(secs / 86400)).padStart(2, " "), unit: "天" };
+  const adj = Math.floor(secs + 60);
+  if (adj >= 86400) {
+    return { value: String(Math.floor(adj / 86400)).padStart(2, "\u2007"), unit: "d" };
   }
-  if (secs >= 3600) {
-    return { value: String(Math.ceil(secs / 3600)).padStart(2, " "), unit: "時" };
+  if (adj >= 3600) {
+    return { value: String(Math.floor(adj / 3600)).padStart(2, "\u2007"), unit: "h" };
   }
   return {
-    value: String(Math.max(1, Math.ceil(secs / 60))).padStart(2, " "),
-    unit: "分",
+    value: String(Math.floor(adj / 60)).padStart(2, "\u2007"),
+    unit: "m",
   };
 }
 
@@ -670,10 +671,10 @@ export function CodexResultsView({ accounts, loaded }: CodexResultsViewProps) {
                           <span>{b.resetExact || "—"}</span>
                           {b.resetRel && (
                             <span class="codex-reset-rel">
-                              (剩{" "}
+                              (
                               <span class="codex-reset-num">
                                 {b.resetRel.value}
-                              </span>{" "}
+                              </span>
                               {b.resetRel.unit})
                             </span>
                           )}
