@@ -240,7 +240,7 @@ class App:
             columns=COLUMNS,
             show="headings",
             selectmode="browse",
-            height=6,  # 固定可視 6 列；更多帳號靠垂直捲軸，視窗高度不隨帳號數膨脹
+            height=5,  # 固定可視 5 列；更多帳號靠垂直捲軸，視窗高度不隨帳號數膨脹
             xscrollcommand=self._on_xscroll,
             yscrollcommand=self._on_yscroll,
         )
@@ -314,22 +314,14 @@ class App:
             )
             self.entries.append(entry)
 
-        # ── 第 3 塊：按鈕列 + 右下角監聽位址 ────────────────────────────
-        self.status_var = tk.StringVar(value=f"127.0.0.1:{self.port}")
+        # ── 第 3 塊：按鈕列 ────────────────────────────────────────────
         btns = tk.Frame(root, bg=BG)
         btns.pack(fill="x", padx=pad_x, pady=(0, gap))
         self.btn_sync = self._button(btns, "同步雲端", self.on_sync)
         self.btn_oauth = self._button(btns, "OAuth 登入", self.on_oauth)
         self.btn_set = self._button(btns, "設為目前帳號", self.on_set_active)
         self.btn_open = self._button(btns, "開啟 KEY DOVE", self.on_open_hub)
-        tk.Label(
-            btns,
-            textvariable=self.status_var,
-            bg=BG,
-            fg=MUTED,
-            font=(FONT_FAMILY, FONT_SIZE),
-            anchor="e",
-        ).pack(side="right", padx=(round(GAP_H * scale), 0))
+        self.btn_copy = self._button(btns, "複製轉發地址", self.on_copy_endpoint)
 
         # ── 第 4 塊：狀態列（所有提示與錯誤都在這裡，不用彈窗）─────────
         self.msg_var = tk.StringVar(value="")
@@ -388,7 +380,11 @@ class App:
                     self._refresh_table()
                 elif kind == "proxy_status":
                     self.proxy_ok, message = payload
-                    self._refresh_status(message=message)
+                    if not self.proxy_ok:
+                        self._set_message(
+                            message or f"127.0.0.1:{self.port}（連接埠被佔用）",
+                            "error",
+                        )
                 elif kind == "models" and self.proxy_ctx is not None:
                     self.proxy_ctx.models = [payload]
                 elif kind == "error":
@@ -421,13 +417,6 @@ class App:
         self.msg_var.set(text)
 
     # ── 畫面更新 ────────────────────────────────────────────────────────
-
-    def _refresh_status(self, message: str | None = None) -> None:
-        if message is not None:
-            self.status_var.set(message)
-            return
-        suffix = "" if self.proxy_ok is not False else "（連接埠被佔用）"
-        self.status_var.set(f"127.0.0.1:{self.port}{suffix}")
 
     def _block_separator(self, event) -> str | None:
         """禁止拖動調整欄位寬度，且游標移到分隔線時不出現雙向箭頭。"""
@@ -500,7 +489,6 @@ class App:
         if selected and self.tree.exists(selected):
             self.tree.selection_set(selected)
             self.tree.focus(selected)
-        self._refresh_status()
 
     # ── 按鈕行為（背景執行緒做網路，UI 只收結果）────────────────────────
 
@@ -659,6 +647,15 @@ class App:
             config.set_active_account(selected)
             self._refresh_table()
             self._set_message("已設為目前帳號", "ok")
+
+    def on_copy_endpoint(self) -> str:
+        """複製完整 Responses API 端點網址到剪貼簿。"""
+        url = f"http://127.0.0.1:{self.port}/v1/responses"
+        self.root.clipboard_clear()
+        self.root.clipboard_append(url)
+        self.root.update_idletasks()
+        self._set_message(f"已複製 {url}", "ok")
+        return url
 
     def on_open_hub(self) -> None:
         url, _, _ = self._entry_values()

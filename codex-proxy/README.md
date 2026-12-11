@@ -26,11 +26,12 @@
    - **一鍵安裝**（免 clone）：在任何資料夾執行 `irm https://raw.githubusercontent.com/Artin0123/key-dove/master/codex-proxy/install.ps1 | iex`，會於執行路徑產生 `codex-proxy\`（下載全部檔案、用 Windows 內建 .NET `csc.exe` 編譯 `svg2ico.cs` 從 `codex-proxy.svg` 生成 `codex-proxy.ico`、再編譯出 `codex-proxy.exe`，不開啟視窗）；重複執行即為更新，既有 `config.json` 不覆蓋（安裝需 Windows 10 1803+ 內建 `tar.exe` 與 `.NET Framework csc.exe`，執行程式需 PATH 中的 Python）。
    - 或於本資料夾執行 `.\install.ps1`（不下載，只從 `codex-proxy.svg` 產生 `codex-proxy.ico` 並編譯出 `codex-proxy.exe`；`.ico` 與 `.exe` 皆為建置產物不入庫）。
 2. 雙擊 `codex-proxy.exe`（或開始畫面點選）。用完直接關視窗即可，不必常駐。
-3. 視窗由上而下為：帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）→ KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框 → 按鈕列（右下角顯示監聽位址 `127.0.0.1:<port>`）→ 狀態列。**所有提示與錯誤訊息都顯示在狀態列（錯誤紅字、成功綠字），不使用任何彈窗**：
+3. 視窗由上而下為：帳號表格（Email／等級／主要／次要為**剩餘額度 %**／狀態）→ KEY DOVE 連結／代理轉發金鑰／本地連接埠輸入框 → 按鈕列 → 狀態列。**所有提示與錯誤訊息都顯示在狀態列（錯誤紅字、成功綠字），不使用任何彈窗**：
    - **同步雲端**：重新拉取帳號清單後立即解鎖介面，並在背景以 2 併發直連查詢最新即時額度
    - **OAuth 登入**：先繫結 `127.0.0.1:1455` 再開啟瀏覽器一鍵登入（自動換 token、上傳 KEY DOVE 並同步清單與額度，全程免複製貼上）；等待期間按鈕變為「**取消 OAuth**」，點選即取消（逾時為 5 分鐘，取消後連接埠立即釋放可馬上重試）
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
    - **開啟 KEY DOVE**：開啟輸入框所填的面板網頁
+   - **複製轉發地址**：複製 `http://127.0.0.1:<port>/v1/responses` 到剪貼簿
 4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
    `stream: true` 逐塊透通 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 KEY DOVE（寫入「請求紀錄」，並以 60 秒節流更新「代理轉發」的「最近使用」）。
 
