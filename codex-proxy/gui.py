@@ -237,6 +237,8 @@ class App:
         self.vscroll.configure(command=self.tree.yview)
         self.tree.tag_configure("odd", background=CARD_ALT)
         self.tree.tag_configure("even", background=CARD)
+        self.tree.bind("<Button-1>", self._block_separator)
+        self.tree.bind("<Motion>", self._block_separator)
         self.tree.bind("<Double-1>", lambda _e: self.on_set_active())
         for col, heading in zip(COLUMNS, HEADINGS):
             anchor = "w" if col == "email" else "center"
@@ -415,6 +417,12 @@ class App:
             return
         suffix = "" if self.proxy_ok is not False else "（連接埠被佔用）"
         self.status_var.set(f"127.0.0.1:{self.port}{suffix}")
+
+    def _block_separator(self, event) -> str | None:
+        """禁止拖動調整欄位寬度，且游標移到分隔線時不出現雙向箭頭。"""
+        if self.tree.identify_region(event.x, event.y) == "separator":
+            return "break"
+        return None
 
     def _on_xscroll(self, first: str, last: str) -> None:
         self.hscroll.set(first, last)
