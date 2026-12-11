@@ -60,7 +60,11 @@ def main() -> None:
     threading.Thread(target=run_proxy, daemon=True, name="proxy").start()
     gui.apply_dark_titlebar(root)
     root.deiconify()
-    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    def on_close() -> None:
+        app.save_entries()
+        root.destroy()
+
+    root.protocol("WM_DELETE_WINDOW", on_close)
     root.mainloop()
 
 

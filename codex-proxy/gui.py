@@ -252,9 +252,6 @@ class App:
         self.url_var = tk.StringVar(value=cfg["hub_url"])
         self.pw_var = tk.StringVar(value=cfg["proxy_password"])
         self.port_var = tk.StringVar(value=str(cfg["port"]))
-        self.url_var.trace_add("write", lambda *_: self._on_entry_changed("url"))
-        self.pw_var.trace_add("write", lambda *_: self._on_entry_changed("pw"))
-        self.port_var.trace_add("write", lambda *_: self._on_entry_changed("port"))
         form = tk.Frame(root, bg=BG)
         form.pack(fill="x", padx=pad_x, pady=(0, gap))
         form.grid_columnconfigure(1, weight=1)
@@ -276,12 +273,12 @@ class App:
         # 區塊邊界才不會多出半個 row_pad 變成 gap + row_pad
         row_pad = round(BLOCK_GAP * scale / 2)
         fields = (
-            ("KEY DOVE 連結", self.url_var),
-            ("代理轉發金鑰", self.pw_var),
-            ("本地連接埠", self.port_var),
+            ("KEY DOVE 連結", self.url_var, "url"),
+            ("代理轉發金鑰", self.pw_var, "pw"),
+            ("本地連接埠", self.port_var, "port"),
         )
         self.entries = []
-        for row, (label, var) in enumerate(fields):
+        for row, (label, var, src) in enumerate(fields):
             pady = (
                 0 if row == 0 else row_pad,
                 0 if row == len(fields) - 1 else row_pad,
@@ -290,6 +287,8 @@ class App:
                 form, text=label, bg=BG, fg=MUTED, font=(FONT_FAMILY, FONT_SIZE)
             ).grid(row=row, column=0, sticky="w", pady=pady)
             entry = tk.Entry(form, textvariable=var, **entry_opts)
+            entry.bind("<FocusOut>", lambda _e, s=src: self.save_entries(s))
+            entry.bind("<Return>", lambda _e, s=src: self.save_entries(s))
             # ipady 補足到列高：需求高 + 2×ipady ≈ 表格列高（誤差 ≤ 1px）；
             # pady 也在輸入框身上，列高由輸入框撐住，間隙不被垂直置中吃掉
             entry.grid(
@@ -499,6 +498,7 @@ class App:
         if not self.hub.ready:
             self._set_message("請先填入連結與代理轉發金鑰")
             return False
+        self.save_entries()
         return True
 
     def _start_worker(self, message: str, worker) -> None:
@@ -507,8 +507,8 @@ class App:
         self._set_message(message)
         threading.Thread(target=worker, daemon=True).start()
 
-    def _on_entry_changed(self, source: str = "") -> None:
-        """輸入框文字變動：即時套用到 hub client，有變更才寫入 config.json；
+    def save_entries(self, source: str = "") -> None:
+        """失焦／按 Enter／動作前／關窗時套用到 hub client，有變更才寫入 config.json；
         連接埠僅在 1–65535 時儲存，無效非空值於狀態列提示。"""
         url, proxy_password, port = self._entry_values()
         self.hub.base, self.hub.proxy_password = url, proxy_password
