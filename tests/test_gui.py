@@ -11,6 +11,7 @@ sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))  # 本機代理模組
 
 import tkinter as tk
 
+import cache
 import gui
 import config
 import hub as hub_mod
@@ -310,6 +311,67 @@ class TestGuiSmoke(unittest.TestCase):
         app._on_yscroll("0.0", "1.0")
         self.assertFalse(app._vscroll_visible)
         self.assertEqual(app.vscroll.winfo_manager(), "")
+
+    def test_sync_writes_cache_and_fallback_on_failure(self):
+        """啟動預載快取立即渲染表格；雲端同步失敗保留快取並提示；成功時不同才寫入快取。"""
+        tmp_cache = os.path.join(self.__class__.__name__ + "-gui-cache.json")
+        tmp_cfg = os.path.join(self.__class__.__name__ + "-gui-cfg.json")
+        with mock.patch("cache.cache_path", return_value=tmp_cache), \
+             mock.patch("config.config_path", return_value=tmp_cfg), \
+             mock.patch.object(gui.App, "_usage_worker"):
+            try:
+                rows = make_rows()
+                rows[0]["refresh_token"] = "secret-rt"
+                manager = AccountManager(3)
+                manager.reset_from_sync(rows, active_hint="acc-a")
+
+                app, client = self.make_app(manager)
+                client.base = "https://hub.example.com"
+                client.proxy_password = "pw"
+
+                # 建構時即渲染既有（快取預載的）帳號，不須等雲端同步
+                self.assertEqual(len(app.tree.get_children()), 2)
+
+                # 雲端連不上 → 保留本地快取帳號，狀態列提示使用本地快取
+                with mock.patch.object(client, "sync", side_effect=hub_mod.HubError("network", "offline")):
+                    app._sync_worker()
+                app._poll_queue()
+                self.assertEqual(len(manager.snapshot()), 2)
+                self.assertIn("使用本地快取", app.msg_var.get())
+                self.assertEqual(app.msg_label.cget("fg"), gui.ERROR)
+
+                # 雲端同步成功 → 寫入快取（不含 refresh_token）、同步補寫 active_account_id 並顯示同步完成
+                with mock.patch.object(client, "sync", return_value=(rows, "gpt-6-luna", 3)):
+                    app._sync_worker()
+                app._poll_queue()
+                self.assertEqual(app.msg_var.get(), "同步完成")
+                self.assertEqual(config.load()["active_account_id"], "acc-a")
+                self.assertTrue(os.path.isfile(tmp_cache))
+                with open(tmp_cache, "r", encoding="utf-8") as fh:
+                    self.assertNotIn("secret-rt", fh.read())
+
+                # 再次同步相同內容 → 不重寫 cache.json
+                with mock.patch.object(client, "sync", return_value=(rows, "gpt-6-luna", 3)), \
+                     mock.patch("cache.os.replace") as replace_mock:
+                    app._sync_worker()
+                app._poll_queue()
+                replace_mock.assert_not_called()
+
+                # 同步途中 hub_url 被修改 → 不得把舊站台資料寫成新站台快取
+                def sync_and_switch():
+                    client.base = "https://hub-other.example.com"
+                    return rows, "gpt-6-luna", 3
+
+                with mock.patch.object(client, "sync", side_effect=sync_and_switch), \
+                     mock.patch("cache.os.replace") as replace_mock:
+                    app._sync_worker()
+                app._poll_queue()
+                replace_mock.assert_not_called()
+                self.assertIsNone(cache.load("https://hub-other.example.com"))
+            finally:
+                for p in (tmp_cache, tmp_cache + ".tmp", tmp_cfg, tmp_cfg + ".tmp"):
+                    if os.path.exists(p):
+                        os.remove(p)
 
 
 if __name__ == "__main__":

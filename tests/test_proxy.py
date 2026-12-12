@@ -14,6 +14,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # api-test/
 sys.path.insert(0, os.path.join(ROOT, "codex-proxy"))                # 本機代理模組
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))       # tests/ → mock_hub
 
+import cache
 import proxy
 import upstream
 import config
@@ -638,6 +639,208 @@ class TestOAuthHelpers(unittest.TestCase):
             with self.assertRaises(oauth.OAuthError):
                 oauth.run_flow(hub_client=None)
         self.assertEqual(events, ["bind", "open", "close"])
+
+
+class TestLocalCache(unittest.TestCase):
+    def setUp(self):
+        self._tmp = os.path.join(
+            os.path.dirname(os.path.abspath(__file__)),
+            f"_tmp_cache_{os.getpid()}_{id(self)}.json",
+        )
+        self._patch = mock.patch("cache.cache_path", return_value=self._tmp)
+        self._patch.start()
+
+    def tearDown(self):
+        self._patch.stop()
+        for p in (self._tmp, self._tmp + ".tmp"):
+            if os.path.exists(p):
+                os.remove(p)
+
+    def _sample_rows(self):
+        return [
+            {
+                "id": "acc-b",
+                "email": "b@example.com",
+                "account_id": "accid-b",
+                "plan_type": "team",
+                "id_token": "id-b",
+                "access_token": "tok-b",
+                "refresh_token": "secret-refresh-b",
+                "expires_at": FUTURE_MS,
+                "proxy_disabled": False,
+                "fail_count": 0,
+                "last_used_at": 100,
+                "usage": usage_payload(25),
+                "updated_at": 999999,
+            },
+            {
+                "id": "acc-a",
+                "email": "a@example.com",
+                "account_id": "accid-a",
+                "plan_type": "plus",
+                "id_token": "id-a",
+                "access_token": "tok-a",
+                "refresh_token": "secret-refresh-a",
+                "expires_at": FUTURE_MS,
+                "proxy_disabled": False,
+                "fail_count": 0,
+                "last_used_at": 50,
+                "usage": usage_payload(10),
+                "updated_at": 888888,
+            },
+        ]
+
+    def test_cache_path_alongside_config(self):
+        self._patch.stop()
+        try:
+            self.assertEqual(
+                os.path.dirname(cache.cache_path()),
+                os.path.dirname(config.config_path()),
+            )
+            self.assertEqual(os.path.basename(cache.cache_path()), "cache.json")
+        finally:
+            self._patch.start()
+
+    def test_save_if_changed_diff_and_excludes_refresh_token(self):
+        rows = self._sample_rows()
+        wrote = cache.save_if_changed("https://hub.example.com/", rows, "gpt-6-luna", 3)
+        self.assertTrue(wrote)
+        self.assertTrue(os.path.isfile(self._tmp))
+
+        with open(self._tmp, "r", encoding="utf-8") as fh:
+            raw_text = fh.read()
+        self.assertNotIn("refresh_token", raw_text)
+        self.assertNotIn("secret-refresh-", raw_text)
+
+        # 順序顛倒、尾斜線不同、或無關雲端欄位不同 → 視為內容一致，不重寫檔案
+        reordered = list(reversed(rows))
+        reordered[0] = {**reordered[0], "updated_at": 123456789}
+        with mock.patch("cache.os.replace") as replace_mock:
+            wrote_again = cache.save_if_changed("https://hub.example.com", reordered, "gpt-6-luna", 3)
+        self.assertFalse(wrote_again)
+        replace_mock.assert_not_called()
+
+        # 實質變更（token 變動）→ 原子覆蓋寫入
+        changed = [dict(r) for r in rows]
+        changed[0]["access_token"] = "tok-b-v2"
+        self.assertTrue(cache.save_if_changed("https://hub.example.com", changed, "gpt-6-luna", 3))
+        loaded = cache.load("https://hub.example.com")
+        by_id = {a["id"]: a for a in loaded["accounts"]}
+        self.assertEqual(by_id["acc-b"]["access_token"], "tok-b-v2")
+
+    def test_load_hub_url_isolation_and_corrupt_tolerance(self):
+        cache.save_if_changed("https://hub-one.example.com", self._sample_rows(), "gpt-6-luna", 4)
+        loaded = cache.load("https://hub-one.example.com/")
+        self.assertIsNotNone(loaded)
+        self.assertEqual(loaded["fail_threshold"], 4)
+        self.assertEqual(loaded["test_model"], "gpt-6-luna")
+        self.assertEqual(len(loaded["accounts"]), 2)
+
+        # 換站台不誤用舊快取
+        self.assertIsNone(cache.load("https://hub-two.example.com"))
+        self.assertIsNone(cache.load(""))
+
+        # 檔案損壞或型別異常（例如 bool 充當 fail_threshold）時靜默回傳 None
+        with open(self._tmp, "w", encoding="utf-8") as fh:
+            fh.write("{corrupt json")
+        self.assertIsNone(cache.load("https://hub-one.example.com"))
+
+        with open(self._tmp, "w", encoding="utf-8") as fh:
+            json.dump({
+                "hub_url": "https://hub-one.example.com",
+                "test_model": "gpt-6-luna",
+                "fail_threshold": True,
+                "accounts": [],
+            }, fh)
+        self.assertIsNone(cache.load("https://hub-one.example.com"))
+
+    def test_update_account_creds_persists_without_refresh_token(self):
+        hub_url = "https://hub.example.com"
+        cache.save_if_changed(hub_url, self._sample_rows(), "gpt-6-luna", 3)
+
+        manager = AccountManager(
+            3,
+            on_creds_updated=lambda aid, creds: cache.update_account_creds(hub_url, aid, creds),
+        )
+        manager.reset_from_sync(cache.load(hub_url)["accounts"])
+        new_exp = FUTURE_MS + 7200_000
+        manager.apply_creds("acc-a", {
+            "access_token": "tok-a-fresh",
+            "refresh_token": "should-never-be-cached",
+            "expires_at": new_exp,
+        })
+
+        loaded = cache.load(hub_url)
+        by_id = {a["id"]: a for a in loaded["accounts"]}
+        self.assertEqual(by_id["acc-a"]["access_token"], "tok-a-fresh")
+        self.assertEqual(by_id["acc-a"]["expires_at"], new_exp)
+        with open(self._tmp, "r", encoding="utf-8") as fh:
+            self.assertNotIn("should-never-be-cached", fh.read())
+
+        # 重複套用相同憑證不重寫磁碟
+        self.assertFalse(cache.update_account_creds(hub_url, "acc-a", {
+            "access_token": "tok-a-fresh",
+            "expires_at": new_exp,
+        }))
+
+    def test_offline_proxy_forwards_using_local_cache(self):
+        """KEY DOVE 無法連線時，以本機快取載入的新鮮 token 仍可正常轉發。"""
+        up = MockUpstream()
+        up.allow("tok-cached", email="cached@example.com", account_id="accid-c")
+        orig = (upstream._conn_factory, upstream.RESPONSES_HOST)
+        upstream._conn_factory = HTTPConnection
+        upstream.RESPONSES_HOST = f"127.0.0.1:{up.port}"
+        server = None
+        try:
+            hub_url = "http://127.0.0.1:1"  # 不可連線的 KEY DOVE
+            cache.save_if_changed(
+                hub_url,
+                [{
+                    "id": "acc-c",
+                    "email": "cached@example.com",
+                    "account_id": "accid-c",
+                    "access_token": "tok-cached",
+                    "expires_at": FUTURE_MS,
+                    "usage": usage_payload(15),
+                }],
+                "gpt-6-luna",
+                3,
+            )
+            cached = cache.load(hub_url)
+            client = hub_mod.HubClient(hub_url, "pw")
+            reporter = hub_mod.Reporter(client)
+            manager = AccountManager(hub_client=client)
+            manager.reset_from_sync(cached["accounts"], fail_threshold=cached["fail_threshold"])
+            ctx = proxy.ProxyContext(manager, reporter, 0, models=[cached["test_model"]])
+            server = proxy.make_server(ctx)
+            port = server.server_address[1]
+            threading.Thread(
+                target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True
+            ).start()
+
+            conn = HTTPConnection("127.0.0.1", port, timeout=10)
+            body = json.dumps({
+                "model": "gpt-6-luna",
+                "instructions": "Be concise.",
+                "input": [{"type": "message", "role": "user",
+                           "content": [{"type": "input_text", "text": "hi"}]}],
+                "stream": False,
+            }).encode()
+            conn.request("POST", "/v1/responses", body=body, headers={
+                "Content-Type": "application/json",
+                "Content-Length": str(len(body)),
+            })
+            res = conn.getresponse()
+            data = res.read()
+            conn.close()
+            self.assertEqual(res.status, 200)
+            self.assertEqual(json.loads(data)["status"], "completed")
+        finally:
+            (upstream._conn_factory, upstream.RESPONSES_HOST) = orig
+            if server is not None:
+                server.shutdown()
+                server.server_close()
+            up.stop()
 
 
 if __name__ == "__main__":

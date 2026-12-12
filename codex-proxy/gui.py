@@ -14,6 +14,7 @@ import tkinter as tk
 from tkinter import font as tkfont, ttk
 import webbrowser
 
+import cache
 import config
 import oauth
 import upstream
@@ -344,6 +345,7 @@ class App:
         root.geometry(f"{win_w}x{win_h}+{pos_x}+{pos_y}")
         root.minsize(win_w, win_h)
 
+        self._refresh_table()
         root.after(100, self._poll_queue)
         root.after(200, self.on_sync)
 
@@ -545,20 +547,30 @@ class App:
         self._start_worker("同步中…", self._sync_worker)
 
     def _sync_worker(self) -> None:
+        sync_hub = self.hub.base
         try:
             accounts, model, threshold = self.hub.sync()
         except Exception as err:
-            self.put("error", f"同步雲端失敗：{err}")
+            if self.manager.snapshot():
+                self.put("error", f"同步雲端失敗（使用本地快取）：{err}")
+            else:
+                self.put("error", f"同步雲端失敗：{err}")
             return
+        if self.hub.base == sync_hub:
+            try:
+                cache.save_if_changed(sync_hub, accounts, model, threshold)
+            except OSError:
+                pass
+        saved_active = config.load()["active_account_id"]
         with self.manager.lock:
             previous = self.manager.active_id
         self.manager.reset_from_sync(
             accounts,
-            active_hint=previous or config.load()["active_account_id"],
+            active_hint=previous or saved_active,
             fail_threshold=threshold,  # 面板「失敗禁用門檻」隨帳號一併落地（含啟動時自動同步）
         )
         with self.manager.lock:
-            if self.manager.active_id and self.manager.active_id != previous:
+            if self.manager.active_id and self.manager.active_id != saved_active:
                 config.set_active_account(self.manager.active_id)
         if model:
             self.put("models", model)

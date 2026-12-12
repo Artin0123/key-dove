@@ -18,7 +18,7 @@ def now_ms() -> int:
 
 
 class Account:
-    """單一帳號的本機狀態（token 僅留記憶體；usage 為雲端快照、local_usage 為本機即時值）。"""
+    """單一帳號的本機狀態（usage 為雲端快照、local_usage 為本機即時值；本機快取不存 refresh_token）。"""
 
     def __init__(self, row: dict):
         self.id = str(row.get("id") or "")
@@ -76,11 +76,12 @@ class Account:
 
 
 class AccountManager:
-    def __init__(self, fail_threshold: int = 3, hub_client=None, on_disable=None):
+    def __init__(self, fail_threshold: int = 3, hub_client=None, on_disable=None, on_creds_updated=None):
         """fail_threshold 預設 3；帳號同步（reset_from_sync）時由面板「失敗禁用門檻」隨帳號一併覆寫。"""
         self.fail_threshold = max(1, int(fail_threshold))
-        self.hub = hub_client          # 雲端集中更新用（None 時 ensure_fresh 直接跳過）
-        self.on_disable = on_disable   # (account_id, fail_count, reason) → 背景寫回 D1
+        self.hub = hub_client                      # 雲端集中更新用（None 時 ensure_fresh 直接跳過）
+        self.on_disable = on_disable               # (account_id, fail_count, reason) → 背景寫回 D1
+        self.on_creds_updated = on_creds_updated   # (account_id, creds) → 同步更新本機快取
         self.lock = threading.RLock()
         self.refresh_lock = threading.Lock()
         self.accounts: dict[str, Account] = {}
@@ -147,10 +148,17 @@ class AccountManager:
             return False
 
     def apply_creds(self, account_id: str, creds: dict) -> None:
+        updated = False
         with self.lock:
             acct = self.accounts.get(account_id)
             if acct is not None:
                 acct.apply_creds(creds)
+                updated = True
+        if updated and self.on_creds_updated:
+            try:
+                self.on_creds_updated(account_id, creds)
+            except Exception:
+                pass
 
     # ── Token 更新（雲端集中執行，refresh_lock 避免併發重複換）────────────
 

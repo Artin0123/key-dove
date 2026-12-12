@@ -3,14 +3,16 @@
 啟動順序：
   1. 載入 config.json（首次執行自動以預設值建立）
   2. 建立 HubClient / Reporter / AccountManager（禁用事件 → 背景寫回 D1）
-  3. 背景執行緒啟動 ThreadingHTTPServer（127.0.0.1:<port>，繫結失敗回報 GUI）
-  4. 開 Tkinter 視窗；關閉視窗即結束全部常駐執行緒
+  3. 載入同資料夾 cache.json 本機快取（若有且 hub_url 相符，啟動即立即可用，不須等雲端同步）
+  4. 背景執行緒啟動 ThreadingHTTPServer（127.0.0.1:<port>，繫結失敗回報 GUI）
+  5. 開 Tkinter 視窗；關閉視窗即結束全部常駐執行緒
 """
 
 import sys
 import threading
 import tkinter as tk
 
+import cache
 import config
 import gui
 import hub
@@ -30,8 +32,27 @@ def main() -> None:
 
     hub_client = hub.HubClient(cfg["hub_url"], cfg["proxy_password"])
     reporter = hub.Reporter(hub_client)
-    manager = AccountManager(hub_client=hub_client)  # 門檻預設 3，首次同步後由面板設定覆寫
+    manager = AccountManager(hub_client=hub_client)  # 門檻預設 3，由本機快取或首次同步覆寫
     ctx = proxy.ProxyContext(manager, reporter, cfg["port"])
+
+    # 啟動即載入同站台的本機快取：尚未連上雲端或斷網時代理與介面皆可立即可用
+    cached = cache.load(cfg["hub_url"])
+    if cached is not None:
+        manager.reset_from_sync(
+            cached["accounts"],
+            active_hint=cfg["active_account_id"],
+            fail_threshold=cached["fail_threshold"],
+        )
+        if cached["test_model"]:
+            ctx.models = [cached["test_model"]]
+
+    def on_creds_updated(account_id: str, creds: dict) -> None:
+        try:
+            cache.update_account_creds(hub_client.base, account_id, creds)
+        except OSError:
+            pass
+
+    manager.on_creds_updated = on_creds_updated
 
     root = tk.Tk()
     root.withdraw()  # 先建 App 再顯示，避免閃白窗

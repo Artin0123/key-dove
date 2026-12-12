@@ -13,8 +13,9 @@ public/_worker.js
 public/_worker.js.map
 public/dist/
 
-# codex-proxy 本機工具：含 hub 密碼的設定、可重現的建置產物與 e2e 驗證暫存
+# codex-proxy 本機工具：含 hub 密碼的設定、本機帳號快取、可重現的建置產物與 e2e 驗證暫存
 codex-proxy/config.json
+codex-proxy/cache.json
 codex-proxy/codex-proxy.exe
 codex-proxy/codex-proxy.ico
 codex-proxy/e2e-ports.json

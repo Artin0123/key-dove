@@ -1,6 +1,6 @@
 # Codex 帳號整合與本機多帳號代理規劃書
 
-> 最後更新：2026-12-09
+> 最後更新：2026-12-12
 > 維護狀態：持續維護（階段一與階段二皆已完成，後續調整以實際 API 實作為準）
 > 參考來源：[`Artin0123/gpt-checker`](https://github.com/Artin0123/gpt-checker) 既有實作與 `docs/pitfalls.md` 實測紀錄
 
@@ -147,9 +147,10 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
    - 與通用 API Key 的輪詢不同（API Key 每次重試會依序打向不同把 Key），Codex 採**固定鎖定單一帳號用到沒額度才換下一個**（不分自動／手動兩種模式）；帳號切換與更新流程皆以 `threading.Lock` 保護，避免多條併發請求同時觸發重複切換或誤計失敗次數。
    - 啟動時優先沿用 `config.json` 紀錄的 `active_account_id`（若仍在雲端清單中且 `proxy_disabled = false`）；若無設定檔、未紀錄或該帳號已不可用，則自動挑選剩餘額度最高的可用帳號。於視窗清單點選其他帳號即可即時切換並寫回 `active_account_id`。
    - 異常禁用與 `last_used_at` 寫回：遇 `429`／額度用盡**單次即觸發**；其他非 `429` 錯誤單次請求亦僅對同一帳號嘗試一次、累計跨請求連續失敗達 `fail_threshold` 或憑證失效時觸發（理由：與 API Key 輪詢重試每次換不同把 Key 不同，Sticky 模式下若單次請求對同帳號連續重試 3 次，一次無效就會瞬間湊滿失敗次數直接禁用，讓 `fail_threshold` 失去防短暫波動緩衝的意義），先立刻更新本機狀態並切換下一支剩餘額度最高的可用帳號，同時背景非同步呼叫 `POST /api/codex/status` 將 `proxy_disabled: true` 與 `fail_count` 同步回 D1（**不動來源管理的 `enabled`**），後續可等每日 GHA 巡檢成功自動復原，或於「代理轉發 → `codex`」手動恢復。正常轉發則於既有的 `POST /api/codex/logs` 順帶傳入 `account_id`，由雲端以 **60 秒節流**（與 API Key 共用同一套 `state_seq` 與寫入節流機制）在同一次 `db.batch()` 更新 `codex_accounts.last_used_at`，並讓「代理轉發」每 5 秒輕量輪詢自動更新。
-4. **Token 啟動同步、集中式更新與本機即時額度**：
-   - 啟動時呼叫 `GET /api/codex/sync` 取得最新帳號、token、`proxy_disabled` 與額度；**網頁端維持低頻只看每日巡檢快照，不做即時餘額同步**；本機視窗則可直接直連 `wham/usage` 呈現即時餘額（資料留在本機記憶體更新 UI，不高頻回寫 D1）。
-   - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-dove` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本機直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失。
+4. **Token 啟動同步、本機冷啟動快取、集中式更新與本機即時額度**：
+   - 啟動時先載入同資料夾的 `cache.json`（與 `codex-proxy.exe` / `config.json` 同路徑，核對 `hub_url` 相符才載入），讓介面表格與本機代理立即有帳號可用；接著背景呼叫 `GET /api/codex/sync` 取得最新帳號、token、`proxy_disabled`、`test_model`、`fail_threshold` 與額度，正規化比對**有差異才原子覆蓋** `cache.json`（刻意排除 `refresh_token` 以降低憑證落地風險）。若啟動時尚未連上雲端或同步失敗，則保留本地快取繼續運作（只要 `access_token` 尚未過期即可正常轉發），並於狀態列提示使用本地快取。
+   - **網頁端維持低頻只看每日巡檢快照，不做即時餘額同步**；本機視窗則可直接直連 `wham/usage` 呈現即時餘額（資料留在本機記憶體更新 UI，不高頻回寫 D1）。
+   - 若 token 即將過期或上游回 `401`：於本機帳號鎖內直接呼叫 `key-dove` 的 `POST /api/codex/accounts/:id/refresh` 取得新憑證（不於本機直接向 OpenAI 換 token），徹底避免與 GHA 併發衝突或寫回遺失；換得新憑證時順手更新 `cache.json` 對應帳號的 `access_token` / `expires_at`（仍不存 `refresh_token`）。
 5. **本機 OAuth 一鍵登入 ＋ 原始 Payload 背景日誌上報**：
    - 點選「OAuth 登入」時，臨時監聽 `http://127.0.0.1:1455/auth/callback` 並開啟瀏覽器登入頁；自動接收 `code`、完成 PKCE 換 token 後直接呼叫 `POST /api/codex/accounts/oauth` 上傳雲端，全程免複製貼上。等待回呼期間（逾時 `OAUTH_WAIT_S = 300` 秒）「OAuth 登入」按鈕變為「取消 OAuth」且可按，點選即取消並立即釋放 1455，不需等到逾時。
    - 每次轉發完成後，背景非同步（fire-and-forget）呼叫 `POST /api/codex/logs` 上報原始 `req_body` 與 `res_body` 至 `key-dove`（串流回應取 `response.completed` 完整 `response` 物件或錯誤 payload），方便於「請求紀錄」分頁檢視本機客戶端看不到的原始請求／回應細節。
@@ -250,6 +251,9 @@ KEEPALIVE_PROMPT = "only reply 1."
     "active_account_id": ""
   }
   ```
+- **本機 `cache.json`（與 `codex-proxy.exe` / `config.json` 同路徑，列於 `.gitignore`）**：
+  - 儲存 `{ "hub_url", "test_model", "fail_threshold", "accounts": [...] }`，其中 `accounts` 僅保留本機轉發與 UI 所需欄位（`id`, `email`, `account_id`, `plan_type`, `id_token`, `access_token`, `expires_at`, `proxy_disabled`, `fail_count`, `last_used_at`, `usage`），**刻意排除 `refresh_token`**。
+  - 每次雲端同步或集中 refresh 取得新憑證時，正規化（依 `id` 排序、固定鍵序）並與既有檔案比對，不同才透過 `.tmp` + `os.replace` 原子覆蓋；檔案缺失、損壞或 `hub_url` 不符時靜默忽略。
 
 ### 6.3 UI 最小元件清單（禁止自行加戲）
 

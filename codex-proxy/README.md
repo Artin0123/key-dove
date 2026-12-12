@@ -20,6 +20,8 @@
 
 失敗禁用門檻**不存於本檔**：由 KEY DOVE「設定」的「失敗禁用門檻」統一管理（與 API Key 代理共用同一設定），每次同步雲端（含啟動時的自動同步）隨帳號一併帶入即時套用，不需重啓；面板與本機代理同倉同版，回應缺欄直接視為同步失敗，不回退預設。
 
+同步雲端成功後，帳號清單、`test_model` 與 `fail_threshold` 會一併快取於同資料夾的 `cache.json`（與 `codex-proxy.exe`、`config.json` 同路徑，**不儲存 `refresh_token`**，比對內容有差異才原子覆蓋）。下次開啟時會先載入同站台（`hub_url` 相符）的本地快取讓介面與代理立即可用，背景再向雲端同步；若雲端暫時連不上，仍可沿用快取內尚未過期的 `access_token` 繼續轉發。重複執行 `install.ps1` 更新時，既有 `config.json` 與 `cache.json` 皆不會被覆蓋。
+
 ## 日常使用
 
 1. 首次使用，二選一：
@@ -52,7 +54,7 @@ python -m unittest tests/test_proxy.py tests/test_gui.py
 python tests/e2e_codex_hub.py
 ```
 
-模組分工：`constants.py`（上游常數）→ `config.py`（config.json）→ `hub.py`（面板 API 客戶端＋背景上報）
+模組分工：`constants.py`（上游常數）→ `config.py`（config.json）→ `cache.py`（cache.json 本機冷啟動快取）→ `hub.py`（面板 API 客戶端＋背景上報）
 → `accounts.py`（執行緒安全 Sticky 帳號狀態機）→ `upstream.py`（chatgpt.com 直連／SSE 解析）
 → `proxy.py`（/v1/responses 透通＋故障轉移）→ `oauth.py`（PKCE 一鍵登入）→ `gui.py`＋`main.py`（Tkinter 視窗）。
 改完存檔立即生效，無須打包。
