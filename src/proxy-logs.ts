@@ -13,6 +13,7 @@ export const PAYLOAD_MAX_CHARS = 65536;
 export const PAYLOAD_HALF_CHARS = 32768;
 export const ERROR_SUMMARY_MAX_CHARS = 300;
 export const NON_SSE_LOG_MAX_BYTES = 2 * 1024 * 1024;
+export const MULTIPART_PARSE_MAX_BYTES = 32 * 1024 * 1024;
 export const SSE_ACCUM_SOFT_CAP = PAYLOAD_MAX_CHARS * 3;
 export const SSE_ACCUM_KEEP_EDGE = PAYLOAD_HALF_CHARS + 4096;
 
@@ -82,15 +83,46 @@ export function isBinaryContentType(contentType: string | null | undefined): boo
   );
 }
 
+export function extractModelName(obj: any): string | null {
+  if (!obj || typeof obj !== "object") return null;
+  const candidate = obj.model || obj.modelVersion || obj.message?.model;
+  return typeof candidate === "string" && candidate.trim()
+    ? candidate.trim()
+    : null;
+}
+
+export async function parseMultipartFormFields(
+  rawBody: ArrayBuffer,
+  contentType: string,
+): Promise<Record<string, string> | null> {
+  if (!rawBody.byteLength || rawBody.byteLength > MULTIPART_PARSE_MAX_BYTES) {
+    return null;
+  }
+  try {
+    const form = await new Response(rawBody, {
+      headers: { "content-type": contentType },
+    }).formData();
+    const out: Record<string, string> = {};
+    for (const [key, value] of form.entries()) {
+      if (key in out) continue;
+      if (typeof value === "string") {
+        out[key] = value;
+      } else {
+        const f = value as any;
+        const size = Number.isFinite(f?.size) ? `${f.size} bytes` : "0 bytes";
+        const meta = f?.type ? `${size}, ${f.type}` : size;
+        out[key] = f?.name ? `[file: ${f.name} (${meta})]` : `[file (${meta})]`;
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 export function extractRequestMeta(providerType: string, subPath: string | null, urlSearch: string | null, parsedJson: any): { model: string | null; stream: number } {
-  let model: string | null = null;
-  if (
-    parsedJson &&
-    typeof parsedJson.model === "string" &&
-    parsedJson.model.trim()
-  ) {
-    model = parsedJson.model.trim();
-  } else if (providerType === "google" && typeof subPath === "string") {
+  let model = extractModelName(parsedJson);
+  if (!model && typeof subPath === "string") {
     const match = subPath.match(/\/models\/([^/:?]+)/);
     if (match && match[1]) {
       try {
@@ -101,7 +133,8 @@ export function extractRequestMeta(providerType: string, subPath: string | null,
     }
   }
 
-  const streamByBody = parsedJson?.stream === true;
+  const streamByBody =
+    parsedJson?.stream === true || parsedJson?.stream === "true";
   const streamByGooglePath =
     providerType === "google" &&
     (/:streamGenerateContent\b/i.test(subPath || "") ||
@@ -205,12 +238,7 @@ export async function reassembleSseStream(streamBody: ReadableStream<Uint8Array>
     parsedEvents += 1;
 
     if (!detectedModel) {
-      if (typeof obj.model === "string" && obj.model) detectedModel = obj.model;
-      else if (typeof obj.modelVersion === "string" && obj.modelVersion) {
-        detectedModel = obj.modelVersion;
-      } else if (typeof obj.message?.model === "string" && obj.message.model) {
-        detectedModel = obj.message.model;
-      }
+      detectedModel = extractModelName(obj);
     }
 
     // OpenAI Chat Completions delta

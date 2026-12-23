@@ -3429,6 +3429,108 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
   assert.equal(d2.data.log.client_ip, "198.51.100.9");
 });
 
+test("proxy_logs extracts model from multipart/form-data and /models/<name> path", async () => {
+  const env = makeEnv();
+
+  await postSettings(env, [
+    provider({
+      alias: "mm-test",
+      provider_type: "openai",
+      keys: "sk-mm-key-1111111111111111",
+    }),
+  ]);
+
+  const receivedBodies = [];
+  useUpstream((req, res, body) => {
+    receivedBodies.push(body);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ text: "hello world" }));
+  });
+
+  // 1. multipart/form-data (e.g. Groq / OpenAI Whisper /v1/audio/transcriptions)
+  const form = new FormData();
+  const fakeAudio = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x01, 0x02, 0x03, 0x04]);
+  form.append("file", new Blob([fakeAudio], { type: "audio/wav" }), "clip.wav");
+  form.append("model", "whisper-large-v3");
+  form.append("language", "zh");
+  const mpTemplate = new Response(form);
+  const mpContentType = mpTemplate.headers.get("content-type");
+  const mpRawBytes = Buffer.from(await mpTemplate.arrayBuffer());
+
+  const r1 = await request(env, "/proxy/mm-test/v1/audio/transcriptions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${PROXY}`,
+      "Content-Type": mpContentType,
+    },
+    body: mpRawBytes,
+  });
+  assert.equal(r1.status, 200);
+  await r1.text();
+  assert.ok(receivedBodies[0].includes('name="model"'));
+  assert.ok(receivedBodies[0].includes("whisper-large-v3"));
+  assert.ok(receivedBodies[0].includes('filename="clip.wav"'));
+
+  // 2. Malformed multipart/form-data gracefully falls back to binary placeholder
+  const badMp = Buffer.from("not-a-valid-multipart-body");
+  const r2 = await request(env, "/proxy/mm-test/v1/audio/transcriptions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${PROXY}`,
+      "Content-Type": "multipart/form-data; boundary=missing-boundary",
+    },
+    body: badMp,
+  });
+  assert.equal(r2.status, 200);
+  await r2.text();
+  assert.equal(receivedBodies[1], "not-a-valid-multipart-body");
+
+  // 3. Generic /models/<name> URL path fallback
+  const r3 = await request(env, "/proxy/mm-test/v1/models/flux-pro/predictions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${PROXY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ prompt: "sunset" }),
+  });
+  assert.equal(r3.status, 200);
+  await r3.text();
+
+  // 4. GET /v1/models list endpoint must stay model: null
+  const r4 = await request(env, "/proxy/mm-test/v1/models", {
+    method: "GET",
+    headers: { Authorization: `Bearer ${PROXY}` },
+  });
+  assert.equal(r4.status, 200);
+  await r4.text();
+
+  const list = await asJson(
+    await request(env, "/api/proxy/logs", { headers: adminHeaders() }),
+  );
+  assert.equal(list.status, 200);
+  assert.equal(list.data.logs.length, 4);
+
+  const [log4, log3, log2, log1] = list.data.logs;
+  assert.equal(log1.model, "whisper-large-v3");
+  assert.equal(log2.model, null);
+  assert.equal(log3.model, "flux-pro");
+  assert.equal(log4.model, null);
+
+  const detail1 = await asJson(
+    await request(env, `/api/proxy/logs?id=${log1.id}`, { headers: adminHeaders() }),
+  );
+  const parsedReq1 = JSON.parse(detail1.data.log.req_body);
+  assert.equal(parsedReq1.model, "whisper-large-v3");
+  assert.equal(parsedReq1.language, "zh");
+  assert.match(parsedReq1.file, /^\[file: clip\.wav \(8 bytes, audio\/wav\)\]$/);
+
+  const detail2 = await asJson(
+    await request(env, `/api/proxy/logs?id=${log2.id}`, { headers: adminHeaders() }),
+  );
+  assert.equal(detail2.data.log.req_body, `[binary payload (${badMp.byteLength} bytes)]`);
+});
+
 // ── Codex accounts (D1-only, docs/codex-integration-plan.md) ────────────
 
 function cpaItem(overrides = {}) {

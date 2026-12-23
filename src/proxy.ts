@@ -32,6 +32,8 @@ import {
   scrubSecrets,
   summarizeErrorText,
   isBinaryContentType,
+  extractModelName,
+  parseMultipartFormFields,
   extractRequestMeta,
   isEventStreamResponse,
   readBoundedStreamText,
@@ -311,14 +313,20 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
       : await request.arrayBuffer();
   const contentType = request.headers.get("content-type") || "";
   const isJson = /^application\/json\b/i.test(contentType);
+  const isMultipart = /^multipart\/form-data\b/i.test(contentType);
   const isBinaryReq = isBinaryContentType(contentType);
 
   let decodedReqText: string | null = null;
   let parsedReqJson: any = null;
-  if (rawBody !== null && rawBody.byteLength > 0 && !isBinaryReq) {
-    decodedReqText = new TextDecoder().decode(rawBody);
-    if (isJson || decodedReqText.trimStart().startsWith("{")) {
-      parsedReqJson = parseJsonObject(decodedReqText);
+  let parsedMultipart: Record<string, string> | null = null;
+  if (rawBody !== null && rawBody.byteLength > 0) {
+    if (isMultipart) {
+      parsedMultipart = await parseMultipartFormFields(rawBody, contentType);
+    } else if (!isBinaryReq) {
+      decodedReqText = new TextDecoder().decode(rawBody);
+      if (isJson || decodedReqText.trimStart().startsWith("{")) {
+        parsedReqJson = parseJsonObject(decodedReqText);
+      }
     }
   }
 
@@ -330,6 +338,8 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
       const merged = JSON.stringify({ ...parsedReqJson, ...provMeta.extraBody });
       forwardBody = merged;
       reqBodyForLog = sanitizeLogBody(merged);
+    } else if (parsedMultipart) {
+      reqBodyForLog = sanitizeLogBody(JSON.stringify(parsedMultipart));
     } else if (isBinaryReq) {
       reqBodyForLog = `[binary payload (${rawBody.byteLength} bytes)]`;
     } else if (decodedReqText) {
@@ -341,7 +351,7 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
     provMeta.providerType,
     subPath,
     url.search,
-    parsedReqJson,
+    parsedReqJson || parsedMultipart,
   );
 
   const requestStartMs = nowMs();
@@ -565,15 +575,7 @@ export async function handleProxy(request: Request, env: any, url: URL, ctx: any
               const textBody = await readBoundedStreamText(logBody);
               if (textBody) {
                 if (!detectedModel) {
-                  const parsedRes = parseJsonObject(textBody);
-                  if (typeof parsedRes?.model === "string" && parsedRes.model) {
-                    detectedModel = parsedRes.model;
-                  } else if (
-                    typeof parsedRes?.modelVersion === "string" &&
-                    parsedRes.modelVersion
-                  ) {
-                    detectedModel = parsedRes.modelVersion;
-                  }
+                  detectedModel = extractModelName(parseJsonObject(textBody));
                 }
                 resBodyForLog = sanitizeLogBody(textBody);
               }
