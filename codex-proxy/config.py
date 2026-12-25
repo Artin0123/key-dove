@@ -28,7 +28,9 @@ DEFAULTS = {
 
 
 def config_path() -> str:
-    return os.path.join(os.path.dirname(os.path.abspath(__file__)), "config.json")
+    here = os.path.dirname(os.path.abspath(__file__))
+    app_dir = os.path.dirname(here) if os.path.isfile(here) else here
+    return os.path.join(app_dir, "config.json")
 
 
 def ensure_exists() -> str:

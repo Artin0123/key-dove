@@ -89,13 +89,17 @@ def apply_dark_titlebar(root: tk.Tk) -> None:
 
 
 def apply_window_icon(root: tk.Tk) -> None:
-    """設定視窗與工作列圖示（同資料夾的 codex-proxy.ico）。"""
-    ico = os.path.join(os.path.dirname(os.path.abspath(__file__)), "codex-proxy.ico")
-    if os.path.isfile(ico):
-        try:
-            root.iconbitmap(default=ico)
-        except Exception:
-            pass
+    """設定視窗與工作列圖示（優先同資料夾 .ico，部署版無 .ico 時直接讀取 .exe 內嵌圖示）。"""
+    here = os.path.dirname(os.path.abspath(__file__))
+    app_dir = os.path.dirname(here) if os.path.isfile(here) else here
+    for name in ("codex-proxy.ico", "codex-proxy.exe"):
+        path = os.path.join(app_dir, name)
+        if os.path.isfile(path):
+            try:
+                root.iconbitmap(default=path)
+            except Exception:
+                pass
+            return
 
 
 def _dpi_scale() -> float:

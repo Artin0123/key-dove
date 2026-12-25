@@ -22,9 +22,10 @@ static class Launch {
     [STAThread]
     static int Main() {
         string dir = AppDomain.CurrentDomain.BaseDirectory;
-        string entry = Path.Combine(dir, "main.py");
+        string entry = Path.Combine(dir, "codex-proxy.zip");
+        if (!File.Exists(entry)) entry = Path.Combine(dir, "main.py");
         if (!File.Exists(entry)) {
-            MessageBox.Show("找不到主程式：" + entry, "codex-proxy");
+            MessageBox.Show("找不到主程式：" + Path.Combine(dir, "codex-proxy.zip"), "codex-proxy");
             return 1;
         }
 
