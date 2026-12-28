@@ -3388,6 +3388,7 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
     headers: {
       Authorization: `Bearer ${PROXY}`,
       "Content-Type": "application/json",
+      "User-Agent": "ClientOne/1.0",
       "cf-connecting-ip": "203.0.113.55",
       "x-forwarded-for": "198.51.100.9, 10.0.0.1",
     },
@@ -3402,6 +3403,7 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
     headers: {
       Authorization: `Bearer ${PROXY}`,
       "Content-Type": "application/json",
+      "User-Agent": "ClientTwo/2.0",
       "x-forwarded-for": "198.51.100.9, 10.0.0.1",
     },
     body: JSON.stringify({ model: "gpt-4o", messages: [{ role: "user", content: "hi" }] }),
@@ -3414,6 +3416,21 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
   );
   assert.equal(list.status, 200);
   assert.equal(list.data.logs.length, 2);
+  // Summary rows already include client_ip and user_agent so detail modal won't flash "-"
+  assert.equal(list.data.logs[0].client_ip, "198.51.100.9");
+  assert.equal(list.data.logs[0].user_agent, "ClientTwo/2.0");
+  assert.equal(list.data.logs[1].client_ip, "203.0.113.55");
+  assert.equal(list.data.logs[1].user_agent, "ClientOne/1.0");
+
+  const filteredList = await asJson(
+    await request(env, "/api/proxy/logs?alias=ip-test", { headers: adminHeaders() }),
+  );
+  assert.equal(filteredList.status, 200);
+  assert.equal(filteredList.data.logs.length, 2);
+  assert.equal(filteredList.data.logs[0].client_ip, "198.51.100.9");
+  assert.equal(filteredList.data.logs[0].user_agent, "ClientTwo/2.0");
+  assert.equal(filteredList.data.logs[1].client_ip, "203.0.113.55");
+  assert.equal(filteredList.data.logs[1].user_agent, "ClientOne/1.0");
 
   const d2 = await asJson(
     await request(env, `/api/proxy/logs?id=${list.data.logs[0].id}`, {
@@ -3426,7 +3443,9 @@ test("proxy_logs records client_ip (cf-connecting-ip / x-forwarded-for)", async 
     }),
   );
   assert.equal(d1.data.log.client_ip, "203.0.113.55");
+  assert.equal(d1.data.log.user_agent, "ClientOne/1.0");
   assert.equal(d2.data.log.client_ip, "198.51.100.9");
+  assert.equal(d2.data.log.user_agent, "ClientTwo/2.0");
 });
 
 test("proxy_logs extracts model from multipart/form-data and /models/<name> path", async () => {

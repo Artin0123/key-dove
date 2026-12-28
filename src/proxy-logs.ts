@@ -579,6 +579,8 @@ export function serializeProxyLogSummary(r: any) {
     key_id: r.key_id ?? null,
     key_masked: r.api_key ? (isCodex ? r.api_key : maskKey(r.api_key)) : null,
     colo: r.colo || null,
+    client_ip: r.client_ip || null,
+    user_agent: r.user_agent || null,
     error: r.error || null,
   };
 }
@@ -661,8 +663,6 @@ export async function handleGetProxyLogs(request: Request, env: any, url: URL, c
       log: {
         ...serializeProxyLogSummary(row),
         upstream_url: resolveUpstreamUrlFromSnapshot(snapshot, row),
-        client_ip: row.client_ip || null,
-        user_agent: row.user_agent || null,
         api_key: row.api_key || null,
         req_body: row.req_body ?? null,
         res_body: row.res_body ?? null,
@@ -709,7 +709,7 @@ export async function handleGetProxyLogs(request: Request, env: any, url: URL, c
       const pageRes = await db
         .prepare(
           "SELECT id, ts, alias, provider_type, method, path, model, stream, " +
-            "status, ttfb_ms, duration_ms, key_id, api_key, colo, error " +
+            "status, ttfb_ms, duration_ms, key_id, api_key, colo, client_ip, user_agent, error " +
             "FROM proxy_logs ORDER BY id DESC LIMIT ? OFFSET ?",
         )
         .bind(limit, offset)
@@ -777,7 +777,7 @@ export async function handleGetProxyLogs(request: Request, env: any, url: URL, c
     db
       .prepare(
         "SELECT id, ts, alias, provider_type, method, path, model, stream, " +
-          "status, ttfb_ms, duration_ms, key_id, api_key, colo, error " +
+          "status, ttfb_ms, duration_ms, key_id, api_key, colo, client_ip, user_agent, error " +
           `FROM (SELECT * FROM proxy_logs ORDER BY id DESC LIMIT ?) ${whereSql}` +
           "ORDER BY id DESC",
       )
