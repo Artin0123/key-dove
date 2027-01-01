@@ -34,7 +34,7 @@
    - **設為目前帳號**：把選中的列設為主力帳號（已停用帳號不可選）
    - **開啟 KEY DOVE**：開啟輸入框所填的面板網頁
    - **複製轉發地址**：複製 `http://127.0.0.1:<port>/v1/responses` 到剪貼簿
-4. 外部客戶端指向 `http://127.0.0.1:8787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
+4. 外部客戶端指向 `http://127.0.0.1:18787/v1/responses`（同時支援 `Content-Length` 與 `Transfer-Encoding: chunked`；`GET /v1/models` 優先向 chatgpt.com 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`）。
    `stream: true` 逐塊透通 SSE；`stream: false` 由代理收完後回傳完整 `response` 物件。每次轉發會在背景上報 `account_id`、客戶端 `User-Agent` 與原始 payload 至 KEY DOVE（寫入「請求紀錄」，並以 60 秒節流更新「代理轉發」的「最近使用」）。
 
 帳號固定用同一支（Sticky）：`429` 額度用盡或憑證失效時自動停用並切換到剩餘額度最高的下一支；

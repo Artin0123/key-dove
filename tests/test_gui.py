@@ -61,7 +61,7 @@ class TestGuiSmoke(unittest.TestCase):
         manager = manager or AccountManager(3)
         client = hub_mod.HubClient("", "")
         reporter = hub_mod.Reporter(client)
-        return gui.App(self.root, manager, client, reporter, 8787), client
+        return gui.App(self.root, manager, client, reporter, 18787), client
 
     def test_construct_refresh_and_manual_switch(self):
         manager = AccountManager(3)
@@ -94,10 +94,10 @@ class TestGuiSmoke(unittest.TestCase):
             self.assertFalse(hasattr(app, "status_var"))
             app.btn_copy.invoke()
             self.assertEqual(
-                self.root.clipboard_get(), "http://127.0.0.1:8787/v1/responses"
+                self.root.clipboard_get(), "http://127.0.0.1:18787/v1/responses"
             )
             self.assertEqual(
-                app.msg_var.get(), "已複製 http://127.0.0.1:8787/v1/responses"
+                app.msg_var.get(), "已複製 http://127.0.0.1:18787/v1/responses"
             )
             self.assertEqual(app.msg_label.cget("fg"), gui.OK)
 
@@ -125,7 +125,7 @@ class TestGuiSmoke(unittest.TestCase):
         self.assertGreaterEqual(min_w, self.root.winfo_reqwidth())
         self.assertGreaterEqual(min_h, self.root.winfo_reqheight())
         self.assertEqual(app.default_size, (min_w, min_h))
-        app.put("proxy_status", (False, "127.0.0.1:8787（連接埠被佔用）"))
+        app.put("proxy_status", (False, "127.0.0.1:18787（連接埠被佔用）"))
         app._poll_queue()
         self.assertIn("被佔用", app.msg_var.get())
         self.assertEqual(app.msg_label.cget("fg"), gui.ERROR)
@@ -156,9 +156,9 @@ class TestGuiSmoke(unittest.TestCase):
                 cfg = config.load()
                 self.assertEqual(cfg["hub_url"], "https://hub.example.com")
                 self.assertEqual(cfg["proxy_password"], "pw")
-                self.assertEqual(cfg["port"], 8787)
+                self.assertEqual(cfg["port"], 18787)
 
-                # 改連接埠並觸發儲存 → 自動存檔成功，並提示下次啟動才生效（本機伺服器已綁 8787）
+                # 改連接埠並觸發儲存 → 自動存檔成功，並提示下次啟動才生效（本機伺服器已綁 18787）
                 app.port_var.set("9000")
                 app.save_entries("port")
                 self.assertEqual(app.msg_var.get(), "已儲存設定，連接埠於下次啟動生效")

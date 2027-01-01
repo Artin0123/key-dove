@@ -494,7 +494,7 @@ class TestConfig(unittest.TestCase):
                         return_value=os.path.join(self.__class__.__name__ + "-tmp-config.json")):
             try:
                 cfg = config.load()
-                self.assertEqual(cfg["port"], 8787)
+                self.assertEqual(cfg["port"], 18787)
                 cfg.update({"hub_url": "https://hub.example.com/",
                             "proxy_password": "pw", "port": 9000,
                             "active_account_id": "acc-a"})

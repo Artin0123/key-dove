@@ -13,7 +13,7 @@ export const DEFAULT_SETTINGS = {
   proxy_password: "",
   proxy_fail_threshold: 3,
   proxy_max_retries: 3,
-  codex_local_port: 8787,
+  codex_local_port: 18787,
   codex_test_model: DEFAULT_CODEX_TEST_MODEL,
   version: 0,
 };
@@ -24,7 +24,7 @@ export const D1_IN_CHUNK_SIZE = 90;
 export const PROXY_INT_LIMITS: Record<string, { min: number; max: number | null; fallback: number }> = {
   proxy_fail_threshold: { min: 1, max: null, fallback: 3 },
   proxy_max_retries: { min: 0, max: 3, fallback: 3 },
-  codex_local_port: { min: 1, max: 65535, fallback: 8787 },
+  codex_local_port: { min: 1, max: 65535, fallback: 18787 },
 };
 
 export function isHttpUrl(rawUrl: string): boolean {

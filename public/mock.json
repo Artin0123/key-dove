@@ -39,7 +39,7 @@
     "proxy_password": "mock-proxy-password",
     "proxy_fail_threshold": 3,
     "proxy_max_retries": 3,
-    "codex_local_port": 8787,
+    "codex_local_port": 18787,
     "codex_test_model": "gpt-6-luna"
   },
   "results": {

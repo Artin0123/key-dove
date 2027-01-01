@@ -27,7 +27,7 @@ import type {
 } from "../../shared/types";
 
 export const CODEX_PROXY_FP = "__codex__";
-const DEFAULT_CODEX_LOCAL_PORT = 8787;
+const DEFAULT_CODEX_LOCAL_PORT = 18787;
 
 export interface ProxyTabProps {
   providers: ProxyProviderState[];

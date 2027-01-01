@@ -617,7 +617,7 @@ export function App() {
               providers={proxyProviders}
               configuredProviders={providers}
               codexAccounts={codexAccounts}
-              codexLocalPort={settings?.codex_local_port ?? 8787}
+              codexLocalPort={settings?.codex_local_port ?? 18787}
               onSaveCodexLocalPort={(port) =>
                 handleSaveSettings({ codex_local_port: port })
               }

@@ -3,7 +3,7 @@
 {
   "hub_url": "https://your-key-dove.pages.dev",
   "proxy_password": "",
-  "port": 8787,
+  "port": 18787,
   "active_account_id": ""
 }
 
@@ -22,7 +22,7 @@ CONFIG_KEYS = ("hub_url", "proxy_password", "port", "active_account_id")
 DEFAULTS = {
     "hub_url": "",
     "proxy_password": "",
-    "port": 8787,
+    "port": 18787,
     "active_account_id": "",
 }
 

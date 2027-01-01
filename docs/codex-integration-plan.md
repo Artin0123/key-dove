@@ -27,7 +27,7 @@
 ```mermaid
 flowchart LR
     GHA["GitHub Actions<br/>每天定時保活＋查額度＋送極簡保活"] <--> Cloud["key-dove（Cloudflare Pages + D1）<br/>唯一 Token 帳本＋額度面板＋請求紀錄"]
-    Cloud <-->|"啟動拉取最新 token/額度<br/>過期統一請雲端 refresh<br/>停用狀態低頻寫回＋背景上報日誌"| Local["本機輕量代理（零依賴 Python Tkinter + 4.5 KB csc.exe 啟動器）<br/>http://127.0.0.1:8787/v1/responses"]
+    Cloud <-->|"啟動拉取最新 token/額度<br/>過期統一請雲端 refresh<br/>停用狀態低頻寫回＋背景上報日誌"| Local["本機輕量代理（零依賴 Python Tkinter + 4.5 KB csc.exe 啟動器）<br/>http://127.0.0.1:18787/v1/responses"]
     Client["外部 AI 客戶端 / 指令碼"] --> Local
     Local -->|"固定用同一帳號<br/>沒額度或達失敗門檻才換下一個"| OAI["chatgpt.com<br/>/backend-api/codex/responses"]
 ```
@@ -137,7 +137,7 @@ CREATE TABLE IF NOT EXISTS codex_accounts (
 ### 4.2 功能邊界（嚴格防膨脹）
 
 #### 本機端只做 5 件事
-1. **極簡設定（`config.json`）**：紀錄 `key-dove` 網址、代理轉發金鑰、本機監聽 port（預設 `8787`），以及上次使用的帳號 ID（`active_account_id`）。失敗禁用門檻不在本檔——由面板「設定」的「失敗禁用門檻」統一管理（與 API Key 代理共用），經 `GET /api/codex/sync` 帶給本機即時套用。
+1. **極簡設定（`config.json`）**：紀錄 `key-dove` 網址、代理轉發金鑰、本機監聽 port（預設 `18787`），以及上次使用的帳號 ID（`active_account_id`）。失敗禁用門檻不在本檔——由面板「設定」的「失敗禁用門檻」統一管理（與 API Key 代理共用），經 `GET /api/codex/sync` 帶給本機即時套用。
 2. **本機 Responses API 轉發（`/v1/responses` ＋ `/v1/models`）**：
    - 轉發至 `https://chatgpt.com/backend-api/codex/responses`，自動補齊 `Authorization`、`ChatGPT-Account-Id`、`Originator`、`User-Agent`、`Version`、`session-id` 與 `store: false`、`instructions` 預設值（支援 `Content-Length` 與 `Transfer-Encoding: chunked`）。
    - 提供 `GET /v1/models` 回應（優先向 `chatgpt.com/backend-api/codex/models` 取得即時模型清單並快取 5 分鐘，離線時退回 `test_model`），確保各類 AI 客戶端連線驗證不會報錯；僅監聽 `127.0.0.1:<port>` 並檢查 `Host` 標頭（免設本機驗證金鑰，客戶端金鑰隨意填即可）。
@@ -247,7 +247,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   {
     "hub_url": "https://your-key-dove.pages.dev",
     "proxy_password": "",
-    "port": 8787,
+    "port": 18787,
     "active_account_id": ""
   }
   ```
@@ -261,7 +261,7 @@ KEEPALIVE_PROMPT = "only reply 1."
 - 必須直接複用現有 `public/style*.css` class、`CopyButton.tsx` 與 `toast.ts`；**嚴禁新增前端依賴套件、嚴禁撰寫違反 CSP 的 inline `<script>` / `style` 屬性**。
 - **來源管理 → Codex 帳號**：右上角按鈕由左到右為 `啟用選中`、`停用選中`、`匯入帳號`（提示 `CPA 格式 (.json)`，與 API Key 模式的 3 顆按鈕對稱）；標題下方新增工具列區塊，左側放置可編輯的 `測試模型` 文字框（預設 `gpt-6-luna`，供每日巡檢保活使用，失焦或按 Enter 自動儲存，不放提示卡），右側放置 `全部匯出` 按鈕；下方沿用 `.provider-grid` / `.provider-card` 卡片佈局（卡片內僅留「刪除」鈕，不顯示 `account_id`）。另於一般 API Key 來源編輯彈窗禁止將 `alias` 設為保留名 `"codex"`。
 - **測試結果 → Codex 帳號**：固定 6 欄表格 — `Email`、`額度`（`主要`/`次要` 進度條＋剩餘 %，顯示每日巡檢快照）、`重設時間`（精確時間＋括號內 `--text-muted` 相對時間 `(剩 N 分/時/天)`，無條件進位）、`上次更新`、`狀態碼`、`錯誤訊息`（單行截斷＋最右側複製按鈕）。
-- **代理轉發 → `codex`**：與「請求紀錄」一致跨模式共用供應商清單；只要來源管理中至少有 1 支 `enabled = 1` 的 Codex 帳號，供應商下拉即出現 `codex` 且**固定排在第一位**（切換頂部模式時不跳轉目前選中的供應商）；轉發地址顯示 `http://127.0.0.1:<port>/v1/responses`，並在原本「測試模型」的位置改放可編輯的 `本機連接埠`（預設 `8787`，失焦或按 Enter 自動儲存並即時連動轉發地址，不放提示卡）；隱藏雲端不可用的「測試有效金鑰」「測試無效金鑰」、單卡「測試」鈕與單卡複製按鈕；保留「有效／無效」數量摘要、「恢復所有帳號」與單卡（顯示 Email、失敗次數、最近使用、已失效標籤及單卡「禁用／恢復」鈕，不塞即時額度）。
+- **代理轉發 → `codex`**：與「請求紀錄」一致跨模式共用供應商清單；只要來源管理中至少有 1 支 `enabled = 1` 的 Codex 帳號，供應商下拉即出現 `codex` 且**固定排在第一位**（切換頂部模式時不跳轉目前選中的供應商）；轉發地址顯示 `http://127.0.0.1:<port>/v1/responses`，並在原本「測試模型」的位置改放可編輯的 `本機連接埠`（預設 `18787`，失焦或按 Enter 自動儲存並即時連動轉發地址，不放提示卡）；隱藏雲端不可用的「測試有效金鑰」「測試無效金鑰」、單卡「測試」鈕與單卡複製按鈕；保留「有效／無效」數量摘要、「恢復所有帳號」與單卡（顯示 Email、失敗次數、最近使用、已失效標籤及單卡「禁用／恢復」鈕，不塞即時額度）。
 - **請求紀錄**：跨模式共用；若有啟用中的 Codex 帳號或 Codex 日誌，供應商篩選下拉中 `codex` 固定排於「全部」正下方並直接顯示為 `codex`。
 - **設定**：直接整合於既有 `SettingsDialog.tsx`（共用 Discord Webhook 與 GitHub Actions URL；原「最多重試次數」更名為「`API Key 最多重試次數`」）。
 
@@ -278,7 +278,7 @@ KEEPALIVE_PROMPT = "only reply 1."
   +-------------------------------------------------------------------+
   | KEY DOVE 連結 [ https://your-key-dove.pages.dev                   ] |
   | 代理轉發金鑰 [ 於 key-dove「設定」填寫                          ] |
-  | 本地連接埠 [ 8787                                             ] |
+  | 本地連接埠 [ 18787                                             ] |
   +-------------------------------------------------------------------+
   | [同步雲端] [OAuth 登入] [設為目前帳號] [開啟 KEY DOVE] [複製轉發地址] |
   +-------------------------------------------------------------------+

@@ -102,7 +102,7 @@
 - **來源管理（Codex 帳號）**：卡片佈局管理啟用狀態與到期時間；提供「啟用選中」「停用選中」「匯入帳號」（CPA 格式 `.json`，以 `account_id` 去重 upsert）與「全部匯出」，工具列可編輯每日巡檢「測試模型」。也可由本機代理 OAuth 登入後自動上傳。
 - **每日巡檢**：與 API Key 測試合併在同一個 workflow 統一執行 `codex_check.py` 與 `async_test_keys.py`（觸發方式見[第 6 節](#6-設定-github-actions-與填寫設定)；沿用 `PAGES_URL` / `ADMIN_PASSWORD`，無需額外 secrets；KV 模式或無啟用帳號時自動跳過），完成後傳送一則 Discord 通知（`✅ 測試完成` / `❌ 測試失敗或被取消`）。Token 更新一律由雲端集中執行，避免併發更新導致 refresh token 失效。
 - **兩層獨立狀態**：`enabled` 決定是否納入每日巡檢與轉發池；轉發遇 `429`（單次即觸發）或連續失敗達門檻時僅標為轉發禁用，不動來源啟用狀態，次日巡檢成功且仍有可用額度時自動恢復（巡檢失敗則不禁用）。
-- **本機端點**：只要有啟用帳號，「代理轉發」與「請求紀錄」的供應商清單就會出現 `codex`（固定排在首位）；「代理轉發」選中後可編輯「本機連接埠」（預設 `8787`），顯示 `http://127.0.0.1:<port>/v1/responses`，由 `codex-proxy/` 子目錄的零依賴本機代理提供（雙擊 `codex-proxy.exe` 即可啟動）。
+- **本機端點**：只要有啟用帳號，「代理轉發」與「請求紀錄」的供應商清單就會出現 `codex`（固定排在首位）；「代理轉發」選中後可編輯「本機連接埠」（預設 `18787`），顯示 `http://127.0.0.1:<port>/v1/responses`，由 `codex-proxy/` 子目錄的零依賴本機代理提供（雙擊 `codex-proxy.exe` 即可啟動）。
 
 ### 6. 設定 GitHub Actions 與填寫設定
 
@@ -113,7 +113,7 @@
 
 ### 7. Codex 本機代理（`codex-proxy`）
 
-`codex-proxy/` 是零依賴的 Windows 本機代理（純 Python 標準庫 Tkinter 視窗＋無黑窗 `.exe` 啟動器），用來把 KEY DOVE（D1）上的多個 Codex 帳號合併成單一本機 **OpenAI Responses API** 端點（預設 `http://127.0.0.1:8787/v1/responses`）。
+`codex-proxy/` 是零依賴的 Windows 本機代理（純 Python 標準庫 Tkinter 視窗＋無黑窗 `.exe` 啟動器），用來把 KEY DOVE（D1）上的多個 Codex 帳號合併成單一本機 **OpenAI Responses API** 端點（預設 `http://127.0.0.1:18787/v1/responses`）。
 
 - **一鍵安裝／更新**（免 clone，需 Windows 10 1803+ 內建 `tar.exe`、`.NET Framework csc.exe` 與 Python）：
   ```powershell
@@ -123,7 +123,7 @@
   ```powershell
   .\install.ps1
   ```
-- **日常使用**：雙擊 `codex-proxy.exe` 開啟視窗，填入 KEY DOVE 網址、「代理轉發金鑰」與本機連接埠（預設 `8787`），即可「同步雲端」、「OAuth 登入」或切換主力帳號；詳細欄位與狀態說明見 [codex-proxy/README.md](./codex-proxy/README.md)。
+- **日常使用**：雙擊 `codex-proxy.exe` 開啟視窗，填入 KEY DOVE 網址、「代理轉發金鑰」與本機連接埠（預設 `18787`），即可「同步雲端」、「OAuth 登入」或切換主力帳號；詳細欄位與狀態說明見 [codex-proxy/README.md](./codex-proxy/README.md)。
 
 ## 認證與環境變數一覽
 
