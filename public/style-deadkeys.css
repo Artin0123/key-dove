@@ -211,6 +211,12 @@
     min-width: 0;
 }
 
+.data-table th.dk-num-col,
+.data-table td.dk-num-col {
+    width: 4.5rem;
+    white-space: nowrap;
+}
+
 /* 只有失效金鑰表用 fixed。
  * 電腦隨視窗變寬/變窄：只有沒寫 width 的那一欄會跟著伸縮（現在是錯誤訊息）。
  * 其它欄寫死 width，改其中一欄不必重算其餘。
@@ -219,7 +225,7 @@
 .dk-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 53.5rem;
+    min-width: 58rem;
 }
 
 .dk-table th,
@@ -258,10 +264,17 @@
     min-width: 10rem;
 }
 
+.dk-num-cell {
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
 /* 平板：欄仍橫滑（.table-scroll），先把供應商 / KEY 收一檔。錯誤訊息仍是彈性欄。 */
 @media (max-width: 900px) {
     .dk-table {
-        min-width: 53rem;
+        min-width: 57.5rem;
     }
 
     .data-table th.dk-host-col,

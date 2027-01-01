@@ -25,13 +25,19 @@
 .logs-table {
     table-layout: fixed;
     width: 100%;
-    min-width: 58rem;
+    min-width: 62.5rem;
 }
 
 .logs-table th,
 .logs-table td {
     overflow: hidden;
     vertical-align: middle;
+}
+
+.data-table th.logs-num-col,
+.data-table td.logs-num-col {
+    width: 4.5rem;
+    white-space: nowrap;
 }
 
 .data-table th.logs-time-col,

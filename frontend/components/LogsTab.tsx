@@ -145,9 +145,14 @@ export function LogsTab({
 
   const cutoffMs = parseCutoffMs(filterTo);
 
+  const indexedLogs = useMemo(
+    () => logs.map((log, i) => ({ log, rowNum: i + 1 })),
+    [logs],
+  );
+
   const filteredLogs = useMemo(
     () =>
-      logs.filter((l) => {
+      indexedLogs.filter(({ log: l }) => {
         const alias = l.alias || l.provider_alias || "";
         const status = l.status ?? l.status_code ?? 0;
         const keyVal = isCodexLog(l)
@@ -185,7 +190,7 @@ export function LogsTab({
         }
         return true;
       }),
-    [logs, filterAlias, filterStatus, filterModel, filterKey, cutoffMs],
+    [indexedLogs, filterAlias, filterStatus, filterModel, filterKey, cutoffMs],
   );
 
   const closeLogDetail = () => {
@@ -364,6 +369,9 @@ export function LogsTab({
             <table class="data-table logs-table">
               <thead>
                 <tr>
+                  <th class="logs-num-col" scope="col">
+                    編號
+                  </th>
                   <th class="logs-time-col" scope="col">
                     時間
                   </th>
@@ -391,7 +399,7 @@ export function LogsTab({
                 </tr>
               </thead>
               <tbody>
-                {displayLogs.map((log) => {
+                {displayLogs.map(({ log, rowNum }) => {
                   const time = log.ts || log.timestamp || log.created_at;
                   const timeTitle = proxyTimeTitle(time) || formatFullTime(time);
                   const status = log.status ?? log.status_code ?? 0;
@@ -419,6 +427,9 @@ export function LogsTab({
 
                   return (
                     <tr key={log.id || `${time}-${keyMask}`}>
+                      <td class="logs-num-col">
+                        <span class="dk-num-cell">{rowNum}</span>
+                      </td>
                       <td class="logs-time-col" title={timeTitle}>
                         {formatLogClock(time)}
                       </td>

@@ -485,8 +485,31 @@ function createMockElement(tag = "div") {
     childNodes: [],
     attributes: {},
     style: {},
-    appendChild(child) { child.parentNode = this; this.childNodes.push(child); return child; },
+    _listeners: {},
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const siblings = this.parentNode.childNodes;
+      const idx = siblings.indexOf(this);
+      return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1] : null;
+    },
+    appendChild(child) {
+      if (child.parentNode && child.parentNode !== this && typeof child.parentNode.removeChild === "function") {
+        child.parentNode.removeChild(child);
+      } else {
+        const oldIdx = this.childNodes.indexOf(child);
+        if (oldIdx !== -1) this.childNodes.splice(oldIdx, 1);
+      }
+      child.parentNode = this;
+      this.childNodes.push(child);
+      return child;
+    },
     insertBefore(child, ref) {
+      if (child.parentNode && child.parentNode !== this && typeof child.parentNode.removeChild === "function") {
+        child.parentNode.removeChild(child);
+      } else {
+        const oldIdx = this.childNodes.indexOf(child);
+        if (oldIdx !== -1) this.childNodes.splice(oldIdx, 1);
+      }
       child.parentNode = this;
       const idx = this.childNodes.indexOf(ref);
       if (idx === -1) this.childNodes.push(child);
@@ -499,10 +522,26 @@ function createMockElement(tag = "div") {
       child.parentNode = null;
       return child;
     },
+    remove() {
+      if (this.parentNode && typeof this.parentNode.removeChild === "function") {
+        this.parentNode.removeChild(this);
+      }
+    },
     setAttribute(k, v) { this.attributes[k] = String(v); },
     removeAttribute(k) { delete this.attributes[k]; },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(type, fn) {
+      if (!this._listeners[type]) this._listeners[type] = [];
+      this._listeners[type].push(fn);
+    },
+    removeEventListener(type, fn) {
+      const list = this._listeners[type];
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx !== -1) list.splice(idx, 1);
+    },
+    dispatch(type, event = {}) {
+      for (const fn of [...(this._listeners[type] || [])]) fn.call(this, { type, target: this, ...event });
+    },
     showModal() {},
     close() {},
     getBoundingClientRect() { return { top: 0, left: 0, width: 100, height: 100 }; },
@@ -512,7 +551,24 @@ function createMockElement(tag = "div") {
 global.document = {
   createElement: createMockElement,
   createElementNS: (_, tag) => createMockElement(tag),
-  createTextNode: (text) => ({ nodeType: 3, nodeName: "#text", data: String(text), textContent: String(text) }),
+  createTextNode: (text) => ({
+    nodeType: 3,
+    nodeName: "#text",
+    data: String(text),
+    textContent: String(text),
+    parentNode: null,
+    get nextSibling() {
+      if (!this.parentNode) return null;
+      const siblings = this.parentNode.childNodes;
+      const idx = siblings.indexOf(this);
+      return idx >= 0 && idx + 1 < siblings.length ? siblings[idx + 1] : null;
+    },
+    remove() {
+      if (this.parentNode && typeof this.parentNode.removeChild === "function") {
+        this.parentNode.removeChild(this);
+      }
+    },
+  }),
 };
 
 function textOf(node) {
@@ -1607,4 +1663,90 @@ test("ProxyTab exposes codex supplier only with enabled accounts, shows local pr
   assert.match(logsSrc, /https:\/\/chatgpt\.com\/backend-api\/codex\/responses/);
   assert.match(logsSrc, /isCodexDetail \? "帳號" : "金鑰"/);
   assert.match(logsSrc, /if \(a === "codex" \|\| t === "codex"\) return "codex";/);
+});
+
+test("DeadKeysTab and LogsTab render leading row numbers that stay bound to each record across sorting and filtering", async () => {
+  const findAll = (node, pred, out = []) => {
+    if (!node) return out;
+    if (pred(node)) out.push(node);
+    for (const child of node.childNodes || []) findAll(child, pred, out);
+    return out;
+  };
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  // 1. DeadKeysTab: default order 1, 2, 3 -> sorting by status code reorders row numbers with their rows
+  const dkRoot = createMockElement("div");
+  const deadKeys = [
+    {
+      id: "fp1:sk-aaa",
+      provider_host: "a.example.com",
+      api_key: "sk-aaa1111111",
+      error_code: 429,
+      expired_at: "2026-12-01 00:00:00",
+    },
+    {
+      id: "fp2:sk-bbb",
+      provider_host: "b.example.com",
+      api_key: "sk-bbb2222222",
+      error_code: 401,
+      expired_at: "2026-12-02 00:00:00",
+    },
+    {
+      id: "fp3:sk-ccc",
+      provider_host: "c.example.com",
+      api_key: "sk-ccc3333333",
+      error_code: 403,
+      expired_at: "2026-12-03 00:00:00",
+    },
+  ];
+  const providers = [
+    { alias: "a", provider_type: "openai", api_base: "https://a.example.com", keys: "", models: "" },
+    { alias: "b", provider_type: "openai", api_base: "https://b.example.com", keys: "", models: "" },
+    { alias: "c", provider_type: "openai", api_base: "https://c.example.com", keys: "", models: "" },
+  ];
+  render(h(components.DeadKeysTab, { deadKeys, providers }), dkRoot);
+
+  const dkHeaders = findAll(dkRoot, (n) => n.nodeName === "TH");
+  assert.ok(textOf(dkHeaders[0]).includes("編號"), "DeadKeysTab first column must be 編號");
+  assert.equal(dkHeaders[0].attributes?.["data-sort"], undefined, "編號 header is display-only");
+  const dkNumsBefore = findAll(dkRoot, (n) => (n.attributes?.class || "").includes("dk-num-cell")).map((n) =>
+    textOf(n).trim(),
+  );
+  assert.deepEqual(dkNumsBefore, ["1", "2", "3"]);
+
+  // Click 狀態碼 header to sort ascending (401 -> #2, 403 -> #3, 429 -> #1)
+  const codeTh = dkHeaders.find((n) => n.attributes?.["data-sort"] === "code");
+  assert.ok(codeTh, "DeadKeysTab must have sortable code header");
+  codeTh.dispatch("click");
+  await flush();
+  const dkNumsSorted = findAll(dkRoot, (n) => (n.attributes?.class || "").includes("dk-num-cell")).map((n) =>
+    textOf(n).trim(),
+  );
+  assert.deepEqual(dkNumsSorted, ["2", "3", "1"], "row numbers must follow their records when sorted");
+
+  // 2. LogsTab: first column is 編號, and filtering keeps each log's original row number
+  const logsRoot = createMockElement("div");
+  const sampleLogs = [
+    { id: 103, ts: 1700000300000, alias: "a", provider_type: "openai", method: "POST", path: "/v1/chat/completions", model: "gpt-4o", stream: false, status: 200, duration_ms: 100 },
+    { id: 102, ts: 1700000200000, alias: "a", provider_type: "openai", method: "POST", path: "/v1/chat/completions", model: "claude-sonnet", stream: false, status: 200, duration_ms: 120 },
+    { id: 101, ts: 1700000100000, alias: "a", provider_type: "openai", method: "POST", path: "/v1/chat/completions", model: "gpt-4o-mini", stream: false, status: 500, duration_ms: 150 },
+  ];
+  render(h(components.LogsTab, { logs: sampleLogs, total: sampleLogs.length, onRefresh: () => {} }), logsRoot);
+
+  const logsHeaders = findAll(logsRoot, (n) => n.nodeName === "TH");
+  assert.ok(textOf(logsHeaders[0]).includes("編號"), "LogsTab first column must be 編號");
+  const logNumsBefore = findAll(logsRoot, (n) => (n.attributes?.class || "").includes("dk-num-cell")).map((n) =>
+    textOf(n).trim(),
+  );
+  assert.deepEqual(logNumsBefore, ["1", "2", "3"]);
+
+  // Filter by model "claude" -> only original row #2 remains, still numbered "2"
+  const modelInput = findAll(logsRoot, (n) => n.attributes?.id === "logs-f-model")[0];
+  assert.ok(modelInput, "LogsTab must have model filter input");
+  modelInput.dispatch("input", { target: { value: "claude" } });
+  await flush();
+  const logNumsFiltered = findAll(logsRoot, (n) => (n.attributes?.class || "").includes("dk-num-cell")).map((n) =>
+    textOf(n).trim(),
+  );
+  assert.deepEqual(logNumsFiltered, ["2"], "filtered LogsTab row must keep its original row number");
 });

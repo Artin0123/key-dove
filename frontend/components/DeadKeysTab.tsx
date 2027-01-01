@@ -98,19 +98,7 @@ export function DeadKeysTab({
     return map;
   }, [deadKeys, providers]);
 
-  const sortedItems = useMemo(() => {
-    const filtered = deadKeys.filter((dk) => {
-      if (filterHost && dk.provider_host !== filterHost) return false;
-      if (filterCode && String(dk.error_code) !== filterCode) return false;
-      if (filterKey && !dk.api_key.includes(filterKey)) return false;
-      if (filterTo) {
-        const recDate = parseDateStr(dk.expired_at || dk.fail_time || dk.created_at);
-        const toDate = parseDateStr(filterTo);
-        if (recDate && toDate && recDate > toDate) return false;
-      }
-      return true;
-    });
-
+  const indexedAll = useMemo(() => {
     const fpRankMap = new Map<string, number>();
     const providerRankMap = new Map<string, number>();
     providers.forEach((p: any, i: number) => {
@@ -129,7 +117,7 @@ export function DeadKeysTab({
       return providers.length;
     };
 
-    const defaultSorted = [...filtered].sort((a, b) => {
+    const defaultSorted = [...deadKeys].sort((a, b) => {
       const ra = rankOf(a);
       const rb = rankOf(b);
       if (ra !== rb) return ra - rb;
@@ -139,7 +127,22 @@ export function DeadKeysTab({
       return String(a.api_key || "").localeCompare(String(b.api_key || ""));
     });
 
-    const indexed = defaultSorted.map((dk, i) => ({ dk, rowNum: i + 1 }));
+    return defaultSorted.map((dk, i) => ({ dk, rowNum: i + 1 }));
+  }, [deadKeys, providers]);
+
+  const sortedItems = useMemo(() => {
+    const indexed = indexedAll.filter(({ dk }) => {
+      if (filterHost && dk.provider_host !== filterHost) return false;
+      if (filterCode && String(dk.error_code) !== filterCode) return false;
+      if (filterKey && !dk.api_key.includes(filterKey)) return false;
+      if (filterTo) {
+        const recDate = parseDateStr(dk.expired_at || dk.fail_time || dk.created_at);
+        const toDate = parseDateStr(filterTo);
+        if (recDate && toDate && recDate > toDate) return false;
+      }
+      return true;
+    });
+
     if (!sortKey) return indexed;
 
     const dir = sortDir === "asc" ? 1 : -1;
@@ -163,7 +166,7 @@ export function DeadKeysTab({
       }
       return 0;
     });
-  }, [deadKeys, providers, hostLabelMap, filterHost, filterCode, filterKey, filterTo, sortKey, sortDir]);
+  }, [indexedAll, hostLabelMap, filterHost, filterCode, filterKey, filterTo, sortKey, sortDir]);
 
   const totalPages = Math.max(1, Math.ceil(sortedItems.length / DEAD_KEYS_PAGE_SIZE));
   const currentPage = Math.min(Math.max(1, page), totalPages);
@@ -298,6 +301,9 @@ export function DeadKeysTab({
           <table class="data-table dk-table">
             <thead>
               <tr>
+                <th class="dk-num-col" scope="col">
+                  編號
+                </th>
                 <th
                   class="dk-host-col"
                   scope="col"
@@ -331,10 +337,13 @@ export function DeadKeysTab({
               </tr>
             </thead>
             <tbody>
-              {pagedItems.map(({ dk }) => {
+              {pagedItems.map(({ dk, rowNum }) => {
                 const errMsg = errorMessageOf(dk);
                 return (
                   <tr key={dk.id}>
+                    <td class="dk-num-col">
+                      <span class="dk-num-cell">{rowNum}</span>
+                    </td>
                     <td class="dk-host-col">
                       <span class="dk-host-cell" title={dk.provider_host}>
                         {hostLabelMap.get(dk.provider_host) || dk.provider_host}
